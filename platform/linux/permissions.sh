@@ -25,9 +25,9 @@ can_read_keyboards() {
   return 1
 }
 can_use_uinput() { [[ -r /dev/uinput && -w /dev/uinput ]]; }
-# In the group database: takes effect at the next login.
+# In the group database: takes effect after a restart of the PC.
 in_group() { [[ " $(id -nG "$(id -un)") " == *" $1 "* ]]; }
-# In the groups of this login (of this process).
+# In the groups of this process.
 has_group() { [[ " $(id -nG) " == *" $1 "* ]]; }
 group_exists() { getent group "$1" >/dev/null; }
 uinput_exists() { [[ -e /dev/uinput ]]; }
@@ -37,16 +37,16 @@ uinput_set_up() {
 }
 rule_file_exists() { [[ -e "$rule_file" ]]; }
 
-# Sets missing (what this user cannot do), steps (the commands that set it up, in order) and relogin (1 if a
-# group is in the database but not yet in this login).
+# Sets missing (what this user cannot do), steps (the commands that set it up, in order) and restart (1 if a
+# group is in the database but not yet in this process).
 permissions_plan() {
   local user
   user=$(id -un)
-  missing=() steps=() relogin=0
+  missing=() steps=() restart=0
   if ! can_read_keyboards; then
     missing+=("cannot read the keyboards (/dev/input/event*): needs the input group")
     in_group input || steps+=("sudo usermod -aG input $user")
-    has_group input || relogin=1
+    has_group input || restart=1
   fi
   if ! can_use_uinput; then
     missing+=("cannot use /dev/uinput (to send the keys): needs the uinput group")
@@ -58,7 +58,7 @@ permissions_plan() {
       steps+=("sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput")
     fi
     in_group uinput || steps+=("sudo usermod -aG uinput $user")
-    has_group uinput || relogin=1
+    has_group uinput || restart=1
   fi
 }
 
@@ -77,10 +77,10 @@ permissions_main() {
   echo "kanata needs access that this user does not have (docs/usage.md §2.1):" >&2
   printf '  - %s\n' "${missing[@]}" >&2
   if ((${#steps[@]} == 0)); then
-    if ((relogin)); then
-      echo "This user is in the groups, but this login started before that: log out and log in again (or restart the PC)." >&2
+    if ((restart)); then
+      echo "This user is in the groups, but this session started before that: restart the PC." >&2
     else
-      echo "This user is in the groups and has them in this login, yet lacks the access: see ls -l /dev/input/event* /dev/uinput" >&2
+      echo "This user is in the groups and has them in this session, yet lacks the access: see ls -l /dev/input/event* /dev/uinput" >&2
     fi
     return 1
   fi
@@ -102,15 +102,15 @@ permissions_main() {
     echo "+ $s"
     bash -c "$s"
   done
-  # This login is not in the uinput group yet, so look at the device itself (if it was what was missing).
+  # This session is not in the uinput group yet, so look at the device itself (if it was what was missing).
   if ! can_use_uinput && ! uinput_set_up; then
     echo "/dev/uinput is still not readable and writable by the uinput group:" >&2
     ls -l /dev/uinput >&2 || true
     echo "  $rule_file should have the line: $rule" >&2
     return 1
   fi
-  if ((relogin)); then
-    echo "Done. Log out and log in again (or restart the PC) so that the groups take effect."
+  if ((restart)); then
+    echo "Done. Restart the PC so that the groups take effect."
   else
     echo "Done."
   fi

@@ -103,6 +103,7 @@ nicola_config() {
     gen_args+=(--extra-kbd "$extra")
   fi
   nicola_add_each --key-as-ctrl "${NICOLA_KEYS_AS_CTRL:-}"
+  nicola_add_caps_as_ctrl
   # left:right, as the generator takes it (and checks it).
   if [[ -n "${NICOLA_THUMB_KEYS:-}" ]]; then
     gen_args+=(--thumbs "$NICOLA_THUMB_KEYS")
@@ -124,7 +125,6 @@ nicola_config() {
     gen_args+=(--toggle none)
     kanata_args+=(-p "127.0.0.1:$port")
   fi
-  nicola_check_caps_ctrl
 }
 
 # Notes the way of switching NICOLA that suits the input method running in this session (install.sh): IME sync with
@@ -143,18 +143,21 @@ nicola_note_ime() {
   return 0
 }
 
-# Warns if the desktop's keyboard settings make CapsLock a Ctrl key but NICOLA_KEYS_AS_CTRL does not: kanata reads the
-# keys before those settings, so it sees CapsLock, and with NICOLA on CapsLock+C would give Ctrl with the keys of a
-# character. Only GNOME's settings are read; nothing is said where they cannot be read.
-nicola_check_caps_ctrl() {
-  local options
-  [[ ":${NICOLA_KEYS_AS_CTRL:-}:" == *:KEY_CAPSLOCK:* ]] && return 0
+# Takes CapsLock as Ctrl (--key-as-ctrl) if the desktop's keyboard settings make it a Ctrl key: kanata reads the keys
+# before those settings, so it sees CapsLock, and with NICOLA on CapsLock+C would give Ctrl with the keys of a
+# character. Only GNOME's settings are read; nothing is added where they cannot be. Nor where the settings already give
+# CapsLock a role (NICOLA_KEYS_AS_CTRL, NICOLA_THUMB_KEYS, an overlay naming it), which the generator would reject
+# together with this one. Run after the overlays are in gen_args.
+nicola_add_caps_as_ctrl() {
+  local options i
+  [[ ":${NICOLA_KEYS_AS_CTRL:-}:${NICOLA_THUMB_KEYS:-}:" == *:KEY_CAPSLOCK:* ]] && return 0
+  for ((i = 0; i + 1 < ${#gen_args[@]}; i++)); do
+    [[ "${gen_args[i]}" == --overlay ]] && grep -qsw KEY_CAPSLOCK "${gen_args[i + 1]}" && return 0
+  done
   options=$(gsettings get org.gnome.desktop.input-sources xkb-options 2>/dev/null) || return 0
   # ctrl:nocaps, ctrl:swapcaps and its variants (_hyper, _and_switch_layout), caps:ctrl_modifier.
   if [[ "$options" =~ ctrl:nocaps|ctrl:swapcaps|caps:ctrl_modifier ]]; then
-    echo "warning: CapsLock is Ctrl in the desktop's keyboard settings (xkb-options $options), but not in NICOLA_KEYS_AS_CTRL:" \
-      "with NICOLA on, CapsLock+C gives Ctrl with the keys of a character instead of Ctrl+C." \
-      "Set NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK in config.env (docs/settings.md)" >&2
+    gen_args+=(--key-as-ctrl KEY_CAPSLOCK)
   fi
 }
 
@@ -225,12 +228,20 @@ nicola_check_kanata_version() {
   return 1
 }
 
-# Checks that the tools for the build are there (docs/usage.md), so that install.sh says what is missing before a
-# build fails halfway. Returns 1 after listing what is missing and the packages to install on Ubuntu.
+# A version (as 1.85.0) as one number by its first two parts (1085), for comparing; 0 if it is not a version.
+nicola_version_number() {
+  [[ "$1" =~ ^([0-9]+)\.([0-9]+) ]] || { echo 0; return; }
+  echo $((10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]}))
+}
+
+# Checks that the tools for the build are there, so that install.sh says what is missing before a build fails
+# halfway. Returns 1 after listing what is missing and how to install it: the packages with apt, Rust with rustup.
+# Run at the top of the repository (for Cargo.toml).
 nicola_check_build_tools() {
-  local missing=() c
-  command -v cargo >/dev/null ||
-    missing+=("cargo (Rust: https://rustup.rs; in a terminal opened before installing it, first: source ~/.cargo/env)")
+  # The commands of docs/usage.md §2 (a test compares them).
+  local apt='sudo apt install build-essential pkg-config libdbus-1-dev curl patch git'
+  local rustup="curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
+  local missing=() packages rust='' cargo_home=${CARGO_HOME:-$HOME/.cargo} need='' version have line c
   command -v cc >/dev/null || missing+=("cc (a C compiler and linker)")
   if ! command -v pkg-config >/dev/null; then
     missing+=("pkg-config")
@@ -241,10 +252,42 @@ nicola_check_build_tools() {
   for c in curl patch; do
     command -v "$c" >/dev/null || missing+=("$c")
   done
+  packages=${#missing[@]}
+  # Rust: rust-version of Cargo.toml.
+  local re='^rust-version = "(.*)"$'
+  while IFS= read -r line; do
+    [[ "$line" =~ $re ]] && need=${BASH_REMATCH[1]}
+  done <Cargo.toml
+  if ! command -v cargo >/dev/null; then
+    missing+=("cargo (Rust $need or later)")
+    # Installed with rustup, but not on PATH: a terminal opened before that.
+    if [[ -x "$cargo_home/bin/cargo" ]]; then rust=path; else rust=install; fi
+  else
+    # "cargo 1.75.0" (Ubuntu's), "cargo 1.99.1 (58cf8f9c3 2026-10-13)". Not checked if it cannot be read.
+    version=$(cargo --version 2>/dev/null) || true
+    version=${version#cargo }
+    version=${version%% *}
+    have=$(nicola_version_number "$version")
+    if ((have != 0 && have < $(nicola_version_number "$need"))); then
+      missing+=("Rust $need or later (cargo $version: $(command -v cargo))")
+      if command -v rustup >/dev/null; then rust=update; else rust=install; fi
+    fi
+  fi
   ((${#missing[@]} == 0)) && return 0
   echo "Missing for the build (docs/usage.md §2):" >&2
   printf '  - %s\n' "${missing[@]}" >&2
-  echo "On Ubuntu: sudo apt install build-essential pkg-config libdbus-1-dev curl patch git" >&2
+  if ((packages)); then
+    echo "The packages (Ubuntu): $apt" >&2
+  fi
+  case "$rust" in
+    install)
+      echo "Rust, with rustup (the cargo of apt can be older than $need):" >&2
+      echo "  $rustup" >&2
+      echo "  source $cargo_home/env" >&2
+      ;;
+    path) echo "Rust is installed in $cargo_home, but not on the PATH of this terminal: source $cargo_home/env" >&2 ;;
+    update) echo "To update Rust: rustup update" >&2 ;;
+  esac
   return 1
 }
 

@@ -72,32 +72,41 @@ kanata-nicola の判定は、NICOLA 規格と次の点で異なる（一覧と�
 
 **導入**
 
-1. ビルドに必要なものをインストールする。Rust（1.85 以降）は [rustup](https://rustup.rs) の手順で、パッケージ（Ubuntu）は次のコマンドでインストールする。
+1. ビルドに必要なパッケージをインストールする（Ubuntu）。
 
    ```sh
    sudo apt install build-essential pkg-config libdbus-1-dev curl patch git
    ```
 
-2. リポジトリを取得する。以降のコマンドは、リポジトリのディレクトリで実行する。
+2. Rust（1.85 以降）を [rustup](https://rustup.rs) でインストールする。
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   source ~/.cargo/env
+   ```
+
+3. リポジトリを取得する。以降のコマンドは、リポジトリのディレクトリで実行する。
 
    ```sh
    git clone https://github.com/tienday/kanata-nicola.git && cd kanata-nicola
    ```
 
-3. 権限を設定する（初回のみ。設定した後は、ログインし直す）。キーボードの読み取りとキーの送出のため、利用者を input・uinput グループに加える（[kanata の Linux 向けの案内](https://github.com/jtroo/kanata/blob/main/docs/setup-linux.md)と同じ方法）。このグループの権限は、その利用者が実行するほかのプログラムにも及ぶ（[導入と利用 §2.1](docs/usage.md#21-権限の設定)）。
+4. 権限を設定する（初回のみ）。キーボードの読み取りとキーの送出のため、利用者を input・uinput グループに加える（[kanata の Linux 向けの案内](https://github.com/jtroo/kanata/blob/main/docs/setup-linux.md)と同じ方法）。このグループの権限は、その利用者が実行するほかのプログラムにも及ぶ（[導入と利用 §2.1](docs/usage.md#21-権限の設定)）。
 
    ```sh
    platform/linux/permissions.sh
    ```
 
-4. 設定ファイルを作成し、必要に応じて設定を変更する（fcitx5 の場合は、IME 同期の設定 `NICOLA_IME_SYNC=1` を有効にする）。
+5. PC を再起動する。手順 4 の権限と、準備で設定した IME が有効になる。
+
+6. 設定ファイルを作成し、必要に応じて設定を変更する（fcitx5 の場合は、IME 同期の設定 `NICOLA_IME_SYNC=1` を有効にする）。
 
    ```sh
    mkdir -p ~/.config/kanata-nicola
    cp platform/linux/config.env.example ~/.config/kanata-nicola/config.env
    ```
 
-5. ビルドし、常駐サービスとして登録して起動する。
+7. ビルドし、常駐サービスとして登録して起動する。
 
    ```sh
    platform/linux/install.sh --start

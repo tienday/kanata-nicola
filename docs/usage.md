@@ -23,24 +23,31 @@
 
 導入は、次の順に行う。
 
-1. ビルドに必要なものをインストールする。Rust は [rustup](https://rustup.rs) の手順で、パッケージは次のコマンドでインストールする。
+1. ビルドに必要なパッケージをインストールする。
 
    ```sh
    sudo apt install build-essential pkg-config libdbus-1-dev curl patch git
    ```
 
-2. kanata-nicola のリポジトリを取得する。以降のコマンドは、リポジトリのディレクトリで実行する。
+2. Rust を [rustup](https://rustup.rs) でインストールする。
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   source ~/.cargo/env
+   ```
+
+3. kanata-nicola のリポジトリを取得する。以降のコマンドは、リポジトリのディレクトリで実行する。
 
    ```sh
    git clone https://github.com/tienday/kanata-nicola.git && cd kanata-nicola
    ```
 
-3. 権限を設定する（[§2.1](#21-権限の設定)）。
-4. IME を準備する（[§2.2](#22-ime-の準備)）。
-5. ログインし直す。手順 3・4 の設定が有効になる。
-6. 設定ファイルを作成する（[§2.3](#23-設定ファイルの作成)）。
-7. 常駐サービスをインストールする（[§2.4](#24-常駐サービスのインストール)）。
-8. 動作を確認する（[§2.5](#25-動作の確認)）。
+4. 権限を設定する（[§2.1](#21-権限の設定)）。
+5. IME を準備する（[§2.2](#22-ime-の準備)）。
+6. PC を再起動する。手順 4・5 の設定が有効になる。
+7. 設定ファイルを作成する（[§2.3](#23-設定ファイルの作成)）。
+8. 常駐サービスをインストールする（[§2.4](#24-常駐サービスのインストール)）。
+9. 動作を確認する（[§2.5](#25-動作の確認)）。
 
 ### 2.1 権限の設定
 
@@ -58,7 +65,7 @@ platform/linux/permissions.sh
 - uinput グループを作成し、`/dev/uinput` をそのグループで読み書きできるようにする udev の規則を `/etc/udev/rules.d/99-input.rules` に記述する（ファイルが存在する場合は変更しない）
 - 利用者を uinput グループに追加する
 
-グループへの追加は、ログインし直す（または PC を再起動する）と有効になる。
+グループへの追加は、PC を再起動すると有効になる（ログインし直すだけでは、有効にならないことがある）。
 
 ### 2.2 IME の準備
 
@@ -77,7 +84,7 @@ cp /usr/share/applications/org.fcitx.Fcitx5.desktop ~/.config/autostart/
 printf 'GTK_IM_MODULE=fcitx\nQT_IM_MODULE=fcitx\nXMODIFIERS=@im=fcitx\n' > ~/.config/environment.d/fcitx5.conf
 ```
 
-ログインし直した後（[§2](#2-導入) の手順 5）に、次の設定をする。
+PC を再起動した後（[§2](#2-導入) の手順 6）に、次の設定をする。
 
 - fcitx5 の設定（`fcitx5-configtool`）で、入力メソッドに「キーボード - 日本語」と「Mozc」を追加する。
 - GNOME では、次の拡張のどちらかを有効にする（Ubuntu の標準のデスクトップでは、トレイを表示する拡張が有効）。IME 同期は、Mozc の入力モードを、fcitx5 がトレイか入力パネルに表示する情報から読み取る。
@@ -100,7 +107,6 @@ cp platform/linux/config.env.example ~/.config/kanata-nicola/config.env
 | 項目 | 設定 |
 |---|---|
 | IME の状態に NICOLA を追従させる（推奨。fcitx5＋Mozc の場合） | `NICOLA_IME_SYNC=1`（[§3.1](#31-nicola-入力の-onoff)） |
-| CapsLock を Ctrl にしている（調べ方は[設定リファレンス §3.1](settings.md#31-設定値の調べ方)） | `NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK` |
 | 配列を調整する（任意） | 例: `NICOLA_LAYOUT_OVERLAYS=practical:lag-tolerant`（[配列差分ファイル](layout-overlays.md)） |
 
 ### 2.4 常駐サービスのインストール
@@ -141,7 +147,7 @@ NICOLA は、IME で日本語を入力するときだけ ON にする。切り�
 | IME 同期（推奨。fcitx5＋Mozc） | IME を切り替えるだけでよい。Mozc がひらがな・カタカナのときに ON、直接入力・英数のときに OFF になる。IME を切り替えるキー、マウス、ウィンドウの切り替え、トレイや入力パネルのメニューのどれで切り替えても追従する |
 | NICOLA 切替キーの方式（既定。ibus はこの方式） | 半角/全角で、IME と NICOLA を一緒に切り替える。NICOLA は OFF で始まるので、IME も OFF にしておく。IME の実際の状態を参照しないため、ずれることがある。ずれた場合は、IME の側（トレイのメニュー等）で、IME の ON/OFF を NICOLA に合わせる |
 
-NICOLA が ON の間も、Ctrl・Alt・Super・Shift を押している間は、キーをそのまま出力する（Ctrl+C 等のショートカットや Shift+英字が機能する）。CapsLock を Ctrl にしている場合は、[§2.3](#23-設定ファイルの作成) の設定が必要である。
+NICOLA が ON の間も、Ctrl・Alt・Super・Shift を押している間は、キーをそのまま出力する（Ctrl+C 等のショートカットや Shift+英字が機能する）。
 
 ### 3.2 起動・停止
 
@@ -189,7 +195,7 @@ journalctl --user -u kanata-nicola-imesync --since today             # IME の�
 | スクリプトを実行すると `Permission denied` と表示される | スクリプトの実行権限が無い（リポジトリを `git clone` 以外の方法でコピーした場合など）。リポジトリの直下で `chmod +x platform/linux/*.sh platform/linux/kanata/build.sh` を実行する |
 | NICOLA で入力できない（キーボードは NICOLA なしで使用できる。設定を変更した後など） | 常駐サービスが起動していない。`systemctl --user status kanata-nicola` に理由（設定の値の誤り、ほかに動作中の kanata など）が表示されるので、原因を取り除いてから `systemctl --user restart kanata-nicola` を実行する |
 | 起動の失敗が続き、停止した | 失敗が続くと、systemd が再起動を中止する。原因を取り除いてから、`systemctl --user reset-failed kanata-nicola` と `systemctl --user restart kanata-nicola` を実行する |
-| NICOLA が ON のときだけ、Ctrl のショートカットが異なる動作になる（CapsLock+A で全選択にならず、Ctrl+U など別のキーとして機能する） | CapsLock を Ctrl にしている環境で起きる。`config.env` に `NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK` を記述する（[§2.3](#23-設定ファイルの作成)。GNOME では、記述しない場合は警告が表示される） |
+| NICOLA が ON のときだけ、Ctrl のショートカットが異なる動作になる（CapsLock+A で全選択にならず、Ctrl+U など別のキーとして機能する） | CapsLock を Ctrl にしている環境で起きる。常駐サービスを再起動する（デスクトップの設定は起動時に読み取る）。解消しない場合は、`config.env` に `NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK` を記述する（[設定リファレンス §2](settings.md#2-設定項目)） |
 | IME が OFF なのに NICOLA が ON（ローマ字がそのまま入力される） | NICOLA 切替キーの方式のずれ。IME の側で合わせる（[§3.1](#31-nicola-入力の-onoff)）。fcitx5 の場合は、IME 同期（`NICOLA_IME_SYNC=1`）にすると起きない |
 | IME 同期で、NICOLA が IME に追従しない（Mozc が直接入力・英数のときも ON になる等） | GNOME では、トレイを表示する拡張か入力パネルの拡張が有効かを確認する（[§2.2](#22-ime-の準備)）。IME の状態を読み取れているかは、`cargo run -q --release -p nicola-imesync -- --dry-run` で確認できる。Mozc のモードを変更するたびに `fcitx5=2 im=mozc mozc=hiragana -> nicola` のような行が表示され、ひらがな・カタカナで `-> nicola`、それ以外で `-> base` の場合は、正しく読み取れている |
 | キーが押されたままになった | そのキーを一度押して離す。解消しない場合は、非常停止する（[§3.2](#32-起動停止)） |
@@ -221,7 +227,7 @@ platform/linux/uninstall.sh
 
 **権限の設定も元に戻す場合:** input・uinput グループを使用するほかのツール（キー割り当てツール、kanata 単体で使う場合等）が無いことを確認してから、次の操作を行う。
 
-1. 利用者を input・uinput グループから削除する: `sudo gpasswd -d $USER input` と `sudo gpasswd -d $USER uinput`（ログインし直すと有効になる）。
+1. 利用者を input・uinput グループから削除する: `sudo gpasswd -d $USER input` と `sudo gpasswd -d $USER uinput`（PC を再起動すると有効になる）。
 2. uinput グループを削除する: `sudo groupdel uinput`。`permissions.sh` は、このグループが存在しない場合に作成する。ほかに使用する利用者がいる場合は、削除しない。
 3. udev の規則を削除する: `permissions.sh` は、`/etc/udev/rules.d/99-input.rules` が存在しない場合に、このファイルを次の 1 行で作成する。内容がこの 1 行だけの場合はファイルを削除し、ほかの行もある場合は、この行だけを削除する。
 

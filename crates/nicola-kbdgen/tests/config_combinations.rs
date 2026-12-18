@@ -561,30 +561,52 @@ fn unknown_names_are_warned_about() {
 }
 
 #[test]
-fn capslock_as_ctrl_without_the_setting_is_warned_about() {
-    // The desktop's keyboard options (fake gsettings, `case_dir`), config.env, whether it warns.
+fn capslock_as_ctrl_on_the_desktop_is_treated_as_ctrl() {
+    // The desktop's keyboard options (fake gsettings, `case_dir`), config.env, whether config.sh adds
+    // --key-as-ctrl KEY_CAPSLOCK to what the settings give.
     let cases = [
         ("['ctrl:nocaps']", "", true),
         ("['compose:ralt', 'ctrl:swapcaps']", "NICOLA_IME_SYNC=1", true),
         ("['ctrl:swapcaps_hyper']", "", true),
         ("['caps:ctrl_modifier']", "", true),
+        ("['ctrl:nocaps']", "NICOLA_KEYS_AS_CTRL=KEY_RIGHTALT\nNICOLA_THUMB_KEYS=KEY_MUHENKAN:KEY_HENKAN", true),
+        ("['ctrl:nocaps']", "NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCKX", true),
+        ("['ctrl:nocaps']", "NICOLA_LAYOUT_OVERLAYS=practical", true),
+        // CapsLock has a role in the settings already, which the generator would reject together with this one.
         ("['ctrl:nocaps']", "NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK", false),
         ("['ctrl:nocaps']", "NICOLA_KEYS_AS_CTRL=KEY_RIGHTALT:KEY_CAPSLOCK", false),
-        ("['ctrl:nocaps']", "NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCKX", true),
+        ("['ctrl:nocaps']", "NICOLA_THUMB_KEYS=KEY_CAPSLOCK:KEY_HENKAN", false),
+        ("['ctrl:nocaps']", "NICOLA_THUMB_KEYS=KEY_MUHENKAN:KEY_CAPSLOCK", false),
+        ("['ctrl:nocaps']", "NICOLA_LAYOUT_OVERLAYS=practical:caps.toml", false),
         ("['caps:escape']", "", false),
         ("@as []", "", false),
         // No GNOME settings to read.
         ("fail", "", false),
     ];
-    for (i, (options, config_env, warns)) in cases.iter().enumerate() {
+    let caps_face = "[keys.KEY_CAPSLOCK]\nsolo = \"あ\"\n";
+    let pair = ["--key-as-ctrl", "KEY_CAPSLOCK"];
+    for (i, (options, config_env, added)) in cases.iter().enumerate() {
+        let what = format!("{options} {config_env:?}");
         let dir = case_dir(&format!("caps-ctrl-{i}"));
-        let (args, stderr) = config(&dir, Some(config_env), &[("TEST_XKB_OPTIONS", options)]);
-        assert!(args.is_some(), "{options} {config_env:?} stopped: {stderr}");
-        let warned = stderr.contains("CapsLock is Ctrl in the desktop's keyboard settings")
-            && stderr.contains(options)
-            && stderr.contains("NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK");
-        assert_eq!(warned, *warns, "{options} {config_env:?}: {stderr}");
-        assert!(*warns || stderr.is_empty(), "{options} {config_env:?}: {stderr}");
+        std::fs::write(settings_dir(&dir).join("caps.toml"), caps_face).unwrap();
+        // The generator arguments, and whether the generator takes them; nothing on stderr.
+        let run = |options: &str| {
+            let (args, stderr) = config(&dir, Some(config_env), &[("TEST_XKB_OPTIONS", options)]);
+            let args = args.unwrap_or_else(|| panic!("{what}: config.sh stopped: {stderr}"));
+            assert!(stderr.is_empty(), "{what}: {stderr}");
+            let generated = generate(&dir, &args.gen).is_ok();
+            (args.gen, generated)
+        };
+        let (gen, generated) = run(options);
+        let (without, generated_without) = run("@as []");
+        let mut taken = gen.clone();
+        if *added {
+            let at = gen.windows(2).position(|w| w == pair).unwrap_or_else(|| panic!("{what}: not added: {gen:?}"));
+            taken.drain(at..at + 2);
+        }
+        assert_eq!(taken, without, "{what}");
+        // Never what makes the settings fail.
+        assert!(generated || !generated_without, "{what}: the generator rejects {gen:?}");
     }
 }
 
@@ -790,26 +812,44 @@ fn ime_note() {
 }
 
 /// install.sh's check of the build tools (config.sh nicola_check_build_tools), with only stand-ins in PATH: each one
-/// missing in turn, and pkg-config without the D-Bus development files (TEST_NO_DBUS).
+/// missing in turn, pkg-config without the D-Bus development files (TEST_NO_DBUS), and for Rust: installed in
+/// ~/.cargo but not on PATH (`home-cargo`), and a cargo whose --version prints TEST_CARGO (the rust-version of
+/// Cargo.toml if unset) older or later than that, or nothing.
 #[test]
 fn build_tools_check() {
     let dir = case_dir("build-tools");
+    let home = dir.join("home");
+    let cargo_toml = std::fs::read_to_string(repo().join("Cargo.toml")).unwrap();
+    let rust = cargo_toml
+        .lines()
+        .find_map(|l| l.strip_prefix("rust-version = \"")?.strip_suffix('"'))
+        .expect("rust-version in Cargo.toml");
+    let (major, minor) = rust.split_once('.').unwrap();
+    let (major, minor): (u32, u32) = (major.parse().unwrap(), minor.parse().unwrap());
     let check = |have: &[&str], env: &[(&str, &str)]| {
         let bin = dir.join("tools");
         let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let pkg_config = "#!/bin/sh\n[ \"$*\" = '--exists dbus-1' ] && [ -z \"$TEST_NO_DBUS\" ]\n";
+        let cargo = "#!/bin/sh\n[ \"$1\" = --version ] && echo \"$TEST_CARGO\"\n";
         for tool in have {
-            let script = match *tool {
-                "pkg-config" => "#!/bin/sh\n[ \"$*\" = '--exists dbus-1' ] && [ -z \"$TEST_NO_DBUS\" ]\n",
-                _ => "#!/bin/sh\n",
+            let (path, script) = match *tool {
+                "pkg-config" => (bin.join(tool), pkg_config),
+                "cargo" => (bin.join(tool), cargo),
+                "home-cargo" => (home.join(".cargo/bin/cargo"), cargo),
+                _ => (bin.join(tool), "#!/bin/sh\n"),
             };
-            write_executable(&bin.join(tool), script);
+            write_executable(&path, script);
         }
         let out = Command::new("/bin/bash")
             .args(["-c", "source platform/linux/config.sh\nnicola_check_build_tools"])
             .current_dir(repo())
             .env_clear()
             .env("PATH", &bin)
+            .env("HOME", &home)
+            .env("TEST_CARGO", format!("cargo {rust}.0"))
             .envs(env.iter().copied())
             .output()
             .unwrap();
@@ -817,16 +857,39 @@ fn build_tools_check() {
     };
     let all = ["cargo", "cc", "pkg-config", "curl", "patch"];
     assert_eq!(check(&all, &[]), (true, String::new()));
+    // Each missing: how to install it, with apt or with rustup, and not the other.
     for tool in all {
         let have: Vec<&str> = all.into_iter().filter(|t| *t != tool).collect();
         let (ok, stderr) = check(&have, &[]);
-        assert!(
-            !ok && stderr.contains(&format!("  - {tool}")) && stderr.contains("sudo apt install"),
-            "{tool}: {stderr}"
-        );
+        assert!(!ok && stderr.contains(&format!("  - {tool}")), "{tool}: {stderr}");
+        assert_eq!(stderr.contains("sudo apt install"), tool != "cargo", "{tool}: {stderr}");
+        assert_eq!(stderr.contains("sh.rustup.rs"), tool == "cargo", "{tool}: {stderr}");
     }
     let (ok, stderr) = check(&all, &[("TEST_NO_DBUS", "1")]);
     assert!(!ok && stderr.contains("D-Bus development files"), "{stderr}");
+    // Both.
+    let (ok, stderr) = check(&["pkg-config", "curl", "patch"], &[]);
+    assert!(!ok && stderr.contains("sudo apt install") && stderr.contains("sh.rustup.rs"), "{stderr}");
+
+    // Rust installed with rustup, in a terminal opened before that.
+    let (ok, stderr) = check(&["home-cargo", "cc", "pkg-config", "curl", "patch"], &[]);
+    let source = format!("source {}/.cargo/env", home.display());
+    assert!(!ok && stderr.contains(&source) && !stderr.contains("sh.rustup.rs"), "{stderr}");
+    // Older than rust-version (Ubuntu's of apt): rustup, or rustup update if it is there.
+    let older = format!("cargo {major}.{}.9", minor - 1);
+    let (ok, stderr) = check(&all, &[("TEST_CARGO", &older)]);
+    assert!(!ok && stderr.contains(&format!("  - Rust {rust} or later (cargo {major}.")), "{stderr}");
+    assert!(stderr.contains("sh.rustup.rs") && !stderr.contains("sudo apt install"), "{stderr}");
+    let (ok, stderr) = check(&[&all[..], &["rustup"]].concat(), &[("TEST_CARGO", &older)]);
+    assert!(!ok && stderr.contains("rustup update") && !stderr.contains("sh.rustup.rs"), "{stderr}");
+    // Later ones, and one whose version cannot be read (cargo tells itself what is wrong).
+    for version in [
+        format!("cargo {major}.{}.0 (58cf8f9c3 2026-10-13)", minor + 1),
+        format!("cargo {}.0.0", major + 1),
+        String::new(),
+    ] {
+        assert_eq!(check(&all, &[("TEST_CARGO", &version)]), (true, String::new()), "{version}");
+    }
 }
 
 /// What the units run: platform/linux/service.sh in an installation made by install-files.sh, with stand-ins for
@@ -919,12 +982,10 @@ fn service() {
     assert!(out.stderr.contains("kanata is already running") && !out.stdout.contains(" -c "), "{}", out.stderr);
     assert!(service("check", &[("TEST_KANATA", "other")]).ok);
 
-    // A warning (CapsLock is Ctrl on the desktop, not in the settings) is shown, and kanata runs; not by ime-sync-on.
-    let caps_ctrl = [("TEST_XKB_OPTIONS", "['ctrl:nocaps']")];
-    let out = service("kanata", &caps_ctrl);
-    assert!(out.ok && out.stderr.contains("CapsLock is Ctrl") && ran(&out).starts_with("kanata -c "), "{}", out.stderr);
-    let out = service("ime-sync-on", &caps_ctrl);
-    assert!(out.code == Some(0) && out.stderr.is_empty(), "{}", out.stderr);
+    // CapsLock is Ctrl on the desktop (read in the service too): the .kbd treats it as Ctrl.
+    let out = service("kanata", &[("TEST_XKB_OPTIONS", "['ctrl:nocaps']")]);
+    assert!(out.ok && ran(&out).starts_with("kanata -c "), "{}", out.stderr);
+    assert!(std::fs::read_to_string(&kbd).unwrap().contains("keys-as-ctrl (or (input real caps))"));
 
     // kanata refuses the configuration: 78 (the unit does not restart), with kanata's message.
     std::fs::write(&check_fails, "").unwrap();
@@ -1111,12 +1172,12 @@ if [[ -n "${NO_INPUT:-}" ]]; then permissions_main "$@" </dev/null; else permiss
     assert!(!out.ok && out.stdout.contains("Nothing was changed."), "{}{}", out.stdout, out.stderr);
     assert!(!sudo_log.exists());
 
-    // Yes: only what is missing is set up, in order. The input group takes effect at the next login.
+    // Yes: only what is missing is set up, in order. The input group takes effect after a restart of the PC.
     let (out, sudo) = run("uinput", &[], "y");
-    assert!(out.ok && out.stdout.contains("Log out and log in again"), "{}{}", out.stdout, out.stderr);
+    assert!(out.ok && out.stdout.contains("Restart the PC so that the groups"), "{}{}", out.stdout, out.stderr);
     assert_eq!(sudo, format!("usermod -aG input {user}\n"));
     let (out, sudo) = run("keyboards setup-works", &[], "y");
-    assert!(out.ok && out.stdout.contains("Log out and log in again"), "{}{}", out.stdout, out.stderr);
+    assert!(out.ok && out.stdout.contains("Restart the PC so that the groups"), "{}{}", out.stdout, out.stderr);
     assert_eq!(sudo, uinput_all);
     let (out, sudo) = run("setup-works", &[], "y");
     assert!(out.ok, "{}", out.stderr);
@@ -1136,13 +1197,17 @@ if [[ -n "${NO_INPUT:-}" ]]; then permissions_main "$@" </dev/null; else permiss
     let (out, _) = run("keyboards group:uinput dev rule", &[], "y");
     assert!(!out.ok && out.stderr.contains("still not readable and writable"), "{}", out.stderr);
 
-    // In the groups, but not in this login: nothing to run, log in again.
+    // In the groups, but not in this session: nothing to run, restart the PC.
     let (out, sudo) = run("uinput db:input", &[], "y");
-    assert!(!out.ok && out.stderr.contains("log out and log in again"), "{}", out.stderr);
+    assert!(!out.ok && out.stderr.contains("restart the PC"), "{}", out.stderr);
     assert_eq!(sudo, "");
-    // In this login too, and still no access: no advice to log in again.
+    // In this session too, and still no access: no advice to restart.
     let (out, sudo) = run("uinput db:input login:input", &["--check"], "y");
-    assert!(!out.ok && out.stderr.contains("yet lacks the access"), "{}", out.stderr);
+    assert!(
+        !out.ok && out.stderr.contains("yet lacks the access") && !out.stderr.contains("restart"),
+        "{}",
+        out.stderr
+    );
     assert_eq!(sudo, "");
 
     let (out, _) = run("", &["--yes"], "y");
@@ -1201,21 +1266,27 @@ fn docs_settings_give_the_defaults() {
     assert!(thumbs.contains(&format!("`{}:{}`", opt.thumb_left, opt.thumb_right)), "{thumbs}");
 }
 
-/// The documents give the packages for the build as config.sh names them when they are missing (README.md,
-/// docs/usage.md §2), and the udev rule as permissions.sh writes it (docs/usage.md §5.2).
+/// The documents give the commands that install the packages and Rust for the build as config.sh gives them when
+/// they are missing (README.md, docs/usage.md §2), and the udev rule as permissions.sh writes it (docs/usage.md §5.2).
 #[test]
-fn docs_give_the_packages_and_the_udev_rule() {
+fn docs_give_the_build_tools_and_the_udev_rule() {
     let read = |file: &str| std::fs::read_to_string(repo().join(file)).unwrap();
     let config = read("platform/linux/config.sh");
-    let apt = config
-        .lines()
-        .find_map(|l| l.split("On Ubuntu: ").nth(1)?.split('"').next())
-        .expect("the packages in config.sh");
-    for doc in ["README.md", "docs/usage.md"] {
-        let text = read(doc);
-        let lines: Vec<&str> =
-            text.lines().map(str::trim).filter(|l| l.starts_with("sudo apt install build-essential")).collect();
-        assert_eq!(lines, [apt], "{doc}");
+    // `local apt='…'`, `local rustup="…"`, and how the command starts in the documents.
+    for (name, start) in [("apt", "sudo apt install build-essential"), ("rustup", "curl --proto")] {
+        let command = config
+            .lines()
+            .find_map(|l| {
+                let quoted = l.trim().strip_prefix(&format!("local {name}="))?;
+                quoted.get(1..quoted.len() - 1)
+            })
+            .unwrap_or_else(|| panic!("local {name}= in config.sh"));
+        assert!(command.starts_with(start), "{command}");
+        for doc in ["README.md", "docs/usage.md"] {
+            let text = read(doc);
+            let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| l.starts_with(start)).collect();
+            assert_eq!(lines, [command], "{doc}");
+        }
     }
     let permissions = read("platform/linux/permissions.sh");
     let rule = permissions

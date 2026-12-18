@@ -23,7 +23,7 @@ kanata 単体で使う場合（Windows での試用を含む）は、この設�
 | 設定 | 用途 | 既定 | 例 |
 |---|---|---|---|
 | `NICOLA_IME_SYNC` | `1` で、NICOLA を IME の実際の状態に追従させる（[導入と利用 §3.1](usage.md#31-nicola-入力の-onoff)）。fcitx5＋Mozc に対応。半角/全角は、そのまま出力する。kanata の TCP ポート（`NICOLA_KANATA_PORT`）を開く | `0`（NICOLA 切替キーの方式） | `1`（fcitx5 では推奨） |
-| `NICOLA_KEYS_AS_CTRL` | 左右の Ctrl に加えて、Ctrl として扱うキー。デスクトップのキー配列の設定（xkb）で Ctrl に変更したキー（CapsLock 等。[§3.1](#31-設定値の調べ方)）を指定する。指定しない場合は、NICOLA が ON の間、そのキーとの組み合わせがショートカットとして機能しない。Alt・Super と Ctrl の入れ替え（`ctrl:swap_lalt_lctl` 等）では不要 | 空（左右の Ctrl だけ） | `KEY_CAPSLOCK` |
+| `NICOLA_KEYS_AS_CTRL` | 左右の Ctrl に加えて、Ctrl として扱うキー。デスクトップのキー配列の設定（xkb）で Ctrl に変更したキー（CapsLock 等）を指定する。指定しない場合は、NICOLA が ON の間、そのキーとの組み合わせがショートカットとして機能しない。GNOME で CapsLock を Ctrl にした場合（自動で設定される）と、Alt・Super と Ctrl の入れ替え（`ctrl:swap_lalt_lctl` 等）では不要 | 空（左右の Ctrl だけ） | `KEY_CAPSLOCK` |
 | `NICOLA_THUMB_KEYS` | 左右の親指キー（`左:右`）。主な候補は `KEY_SPACE`・`KEY_MUHENKAN`（無変換）・`KEY_HENKAN`（変換）・`KEY_KATAKANAHIRAGANA`（カタカナ/ひらがな）。修飾キーは指定できない。NICOLA が ON の間、親指キーを単独で押した場合は、離したときにキー本来の入力を送出する（リピートしない。Space の場合は、空白や変換も離したときに入力される） | 空（左＝無変換、右＝変換。`KEY_MUHENKAN:KEY_HENKAN` と同じ） | `KEY_SPACE:KEY_HENKAN`（左を Space に変更） |
 | `NICOLA_LAYOUT_OVERLAYS` | 配列差分ファイル。指定した順に重ねる。同梱のものは名前（`.toml` を付けない）で指定する（[配列差分ファイル](layout-overlays.md)） | 空（NICOLA 標準） | `practical:lag-tolerant:user-layout.toml` |
 | `NICOLA_EXTRA_KBD` | 追加の kanata の設定ファイル（キーの再割り当て等。[§3.2](#32-追加の-kanata-の設定ファイル)） | 空（なし） | `user-extra.kbd` |
@@ -45,7 +45,6 @@ kanata 単体で使う場合（Windows での試用を含む）は、この設�
 
 | 調べること | 方法 | 設定 |
 |---|---|---|
-| CapsLock を Ctrl にしているか（GNOME） | `gsettings get org.gnome.desktop.input-sources xkb-options` の結果に、`ctrl:nocaps`・`ctrl:swapcaps`（`ctrl:swapcaps_hyper` 等を含む）・`caps:ctrl_modifier` のいずれかが含まれるか | `NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK` |
 | キーボードの名前 | kanata が取得したキーボード: kanata のログの `registering` の行（常駐サービスでは `journalctl --user -u kanata-nicola \| grep registering`）。すべての入力デバイス: `grep Name /proc/bus/input/devices` | `NICOLA_INCLUDE_DEVICES`、`NICOLA_EXCLUDE_DEVICES` |
 
 ### 3.2 追加の kanata の設定ファイル
