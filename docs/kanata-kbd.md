@@ -19,7 +19,7 @@ flowchart LR
 ### 1.1 前提条件
 
 - `kbd/` の生成済みの設定ファイルを使用するので、Rust は不要である（再生成する場合だけ必要。[§3](#3-設定ファイルの再生成)）。
-- Linux では、権限の設定（[導入と利用 §2.1](usage.md#21-権限の設定)）が必要である。kanata は、[kanata のリリース](https://github.com/jtroo/kanata/releases)の v1.13.0-prerelease-1 以降を使用する（キーボードの再接続の修正〔[上流の #2129](https://github.com/jtroo/kanata/pull/2129)〕を含むバージョン。kanata-nicola での動作は **未確認**）。このバージョンにも残る再接続の不具合は[設計書 §10.4](design.md#104-キーボードの取得と再接続の制約linux)にある。
+- Linux では、権限の設定（[導入と利用 §2.1](usage.md#21-権限の設定)）が必要である。kanata は、[kanata のリリース](https://github.com/jtroo/kanata/releases)の 1.13.0 以降を使用する（キーボードの再接続の修正〔[上流の #2129](https://github.com/jtroo/kanata/pull/2129)〕を含むバージョン）。このバージョンにも残る再接続の不具合は[設計書 §10.4](design.md#104-キーボードの取得と再接続の制約linux)にある。
 - NICOLA の ON/OFF は NICOLA 切替キーの方式（NICOLA 切替キーで、IME と一緒に切り替える。[導入と利用 §3.1](usage.md#31-nicola-入力の-onoff)）だけで、IME 同期は使用できない。
 
 Windows で試用する場合は[Windows での利用](windows.md)を参照する。
@@ -62,7 +62,7 @@ kanata -c kbd/nicola.kbd
 
 - `kbd/` のファイルを、リポジトリの外（例: `~/.config/kanata-nicola/kbd/`）にコピーしてから編集する。リポジトリの中のファイルを編集すると、更新の取得（`git pull`）で同じファイルが変更されたときに衝突する。
 - UTF-8 で保存する。ほかの文字コード（Shift_JIS 等）では、kanata が読み込めない。
-- 取得した更新で `kbd/` の配列プロファイルが変更されたときは、改めてコピーして、編集していた箇所を同じように編集する。環境固有設定は別のファイルなので、そのまま使用できる。
+- 取得した更新で `kbd/` の配列プロファイルが変更されたときは、改めてコピーして、編集していた箇所を同じように編集する。環境固有設定は別のファイルなので、そのまま使用できる。環境固有設定に項目が追加されたときは、コピーにも追加する。
 - 編集した後は、設定ファイルの記述に誤りが無いかを検査し（[§2.4](#24-編集した設定ファイルの検査)）、kanata を起動し直す（[§1.3](#13-kanata-の起動と停止)）。記述は kanata の構文（kanata の[設定ガイド](https://github.com/jtroo/kanata/blob/main/docs/config.adoc)）に従う。
 
 ### 2.1 環境固有設定（user-custom.kbd）
@@ -73,6 +73,7 @@ kanata -c kbd/nicola.kbd
 |---|---|---|
 | `process-unmapped-keys yes` | `defsrc` に無いキー（Enter・BackSpace 等）も kanata で処理する | **変更しない**（`no` にすると、これらのキーが文字の送出より先に出力されることがある） |
 | `log-layer-changes no` | レイヤの切り替えをログに出力しない。kanata は既定では出力し、親指キーを押すたびにレイヤの定義全体を出力する | 切り替えを確認する場合は `yes` にするか、kanata を `--log-layer-changes` 付きで起動する |
+| `windows-sync-keystates none` | kanata のキーの状態の同期を行わない（Windows だけの項目。Linux では動作に影響しない） | **変更しない**（[Windows での利用 §3](windows.md#3-制約と注意)） |
 | `linux-dev-names-include` | 対象にするキーボードの名前（調べ方は[設定リファレンス §3.1](settings.md#31-設定値の調べ方)）。指定しない場合は、すべてのキーボードが対象になる | `defcfg` に `linux-dev-names-include ("名前1" "名前2")` を追加する |
 | `linux-dev-names-exclude` | 除外するキーボードの名前 | `defcfg` に `linux-dev-names-exclude ("名前1" "名前2")` を追加する |
 | `keys-as-ctrl` | 左右の Ctrl に加えて、Ctrl として扱うキー。デスクトップのキー配列の設定（xkb）で Ctrl に変更したキー（CapsLock 等）を指定する。指定しない場合は、NICOLA が ON の間、そのキーとの組み合わせがショートカットとして機能しない | CapsLock の場合は `(or (input real caps))`。指定しない場合は `(or)`。指定できるのは、配列プロファイルの `defsrc` にある修飾キーと `caps` である。ほかのキーは、配列プロファイルの `defsrc` にも追加する必要があるので、`--key-as-ctrl` を指定して再生成する（[§3](#3-設定ファイルの再生成)） |

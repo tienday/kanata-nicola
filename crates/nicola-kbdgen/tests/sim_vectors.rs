@@ -292,7 +292,7 @@ fn prefix_mode_with_overlays() {
 /// The name of a kanata key as the simulation shows its press (`Z`, `LShift`, `Comma`).
 fn pressed_name(kanata_key: &str) -> String {
     let code = str_to_oscode(kanata_key).unwrap_or_else(|| panic!("no kanata key {kanata_key}"));
-    KeyEvent { code, value: KeyValue::Press }.to_string().trim_start_matches('↓').to_string()
+    KeyEvent::new(code, KeyValue::Press).to_string().trim_start_matches('↓').to_string()
 }
 
 /// A face written in ASCII is romaji to type: every printable ASCII character, alone and after z, on every

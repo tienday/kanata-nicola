@@ -46,7 +46,7 @@ kanata-nicola の判定は、NICOLA 規格と次の点で異なる（一覧と�
 
 **この方式にしている理由**
 
-- 規格の判定は、kanata の設定では書き表せない（1.12.0 まで）。文字キーを先に押す同時打鍵（文字先行）を含めて判定する方式も検証したが、誤判定や入力の取りこぼしが発生した。
+- 規格の判定は、kanata の設定では書き表せない。文字キーを先に押す同時打鍵（文字先行）を含めて判定する方式も検証したが、誤判定や入力の取りこぼしが発生した。
 - 判定を待たずに文字が入力され、押下順による誤判定も起きない。
 - 代償として、親指キーを離すのが遅れると、次の文字がシフト面になる（離し遅れ）。
   - 対策の例として、配列差分ファイル `lag-tolerant` を同梱している（[配列差分ファイル §3.2](docs/layout-overlays.md#32-lag-tolerant離し遅れの対策)）。
@@ -75,10 +75,10 @@ kanata-nicola の判定は、NICOLA 規格と次の点で異なる（一覧と�
 1. ビルドに必要なパッケージをインストールする（Ubuntu）。
 
    ```sh
-   sudo apt install build-essential pkg-config libdbus-1-dev curl patch git
+   sudo apt install build-essential pkg-config libdbus-1-dev libudev-dev curl patch git
    ```
 
-2. Rust（1.85 以降）を [rustup](https://rustup.rs) でインストールする。
+2. Rust（1.90 以降）を [rustup](https://rustup.rs) でインストールする。
 
    ```sh
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh

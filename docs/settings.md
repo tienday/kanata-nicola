@@ -29,9 +29,9 @@ kanata 単体で使う場合（Windows での試用を含む）は、この設�
 | `NICOLA_EXTRA_KBD` | 追加の kanata の設定ファイル（キーの再割り当て等。[§3.2](#32-追加の-kanata-の設定ファイル)） | 空（なし） | `user-extra.kbd` |
 | `NICOLA_INCLUDE_DEVICES` | 対象にするキーボードの名前（[§3.1](#31-設定値の調べ方)） | 空（後から接続したものも含め、すべてのキーボード） | `AT Translated Set 2 keyboard` |
 | `NICOLA_EXCLUDE_DEVICES` | 除外するキーボードの名前（NICOLA に使用しない、キーのある入力デバイス等） | 空 | `Example Extra Buttons` |
-| `NICOLA_WAIT_DEVICE_MS` | キーボードの接続時に、kanata が入力デバイスを探し直す前に待つ時間（ms）。待つ間は、すべてのキーボードの入力が遅れる | `0`（`NICOLA_KANATA_BIN` を指定した場合は kanata の既定。その kanata では、待たない場合は、接続直後のキーボードを取得できないことがある） | — |
+| `NICOLA_WAIT_DEVICE_MS` | キーボードの接続時に、kanata が入力デバイスを探し直す前に待つ時間（ms）。待つ間に、接続したキーボードで入力したキーは、kanata を通らない | `0`（`NICOLA_KANATA_BIN` を指定した場合は kanata の既定。その kanata では、待たない場合は、接続直後のキーボードを取得できないことがある） | — |
 | `NICOLA_KANATA_PORT` | IME 同期で使用する kanata の TCP ポート（1〜65535）。同じ PC のプロセスだけが、利用者を問わず接続できる（127.0.0.1。[設計書 §10.5](design.md#105-tcp-ポート)） | `23800` | — |
-| `NICOLA_KANATA_BIN` | 使用する kanata の実行ファイル。修正を適用した kanata 以外では、キーボードの再接続の修正が不足する（[設計書 §10.1](design.md#101-使用するバージョンと修正)）。また IME 同期では、TCP ポートに接続できるプロセス（同じ PC のほかの利用者のものを含む）が、別の設定を kanata に読み込ませて、キー入力を読み取れる。指定を削除した場合は、修正を適用した kanata をインストールするため、`platform/linux/install.sh` を実行する | 空（常駐サービスのインストール時にビルドする、修正を適用した kanata） | `/usr/local/bin/kanata` |
+| `NICOLA_KANATA_BIN` | 使用する kanata の実行ファイル。修正を適用した kanata 以外では、キーボードの再接続の修正が不足する（[設計書 §10.1](design.md#101-使用するバージョンと修正)）。また IME 同期では、TCP ポートに接続できるプロセス（同じ PC のほかの利用者のものを含む）が、文字を入力できる（[設計書 §10.5](design.md#105-tcp-ポート)）。指定を削除した場合は、修正を適用した kanata をインストールするため、`platform/linux/install.sh` を実行する | 空（常駐サービスのインストール時にビルドする、修正を適用した kanata） | `/usr/local/bin/kanata` |
 
 `config.env` では変更できないもの:
 

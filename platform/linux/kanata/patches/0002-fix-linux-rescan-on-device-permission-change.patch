@@ -18,7 +18,7 @@ keyboard; without this change it is never grabbed again.
 ---
 --- a/src/oskbd/linux.rs
 +++ b/src/oskbd/linux.rs
-@@ -765,7 +765,14 @@
+@@ -798,7 +798,14 @@
  
  fn watch_devinput() -> Result<Inotify, io::Error> {
      let inotify = Inotify::init().expect("Failed to initialize inotify");

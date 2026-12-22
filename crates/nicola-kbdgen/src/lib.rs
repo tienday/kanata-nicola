@@ -438,6 +438,8 @@ impl<'a> Generator<'a> {
   process-unmapped-keys yes
   ;; レイヤの切り替えをログに出力しない（親指キーを押すたびに出力されるため）。
   log-layer-changes no
+  ;; 変更しない（Windows のキーの状態の同期を切る。同期は、日本語のキーボードのキー等で誤動作するため。docs/windows.md）。none は kanata 1.13.0 以降の値。
+  windows-sync-keystates none
 {include}\
 {exclude}\
 {output}\
@@ -692,8 +694,8 @@ impl<'a> Generator<'a> {
 
     /// Section 6, sending the characters: the sending templates, and per key one `defvirtualkeys` and
     /// one `defalias` with a template expansion per character. Not one large list, nor one top-level
-    /// template per character: kanata 1.11.0 copies the whole enclosing list for each template expansion
-    /// in it (the whole configuration at the top level), which makes the parse two to five times slower
+    /// template per character: kanata copies the whole enclosing list for each template expansion in it
+    /// (the whole configuration at the top level), which makes the parse two to five times slower
     /// (docs/design.md, kanata constraints).
     fn sending(&self) -> String {
         let mut arities: Vec<usize> =

@@ -40,7 +40,7 @@ Linux 版（Ubuntu）と Windows 11 の対応の状況は、次の各節のと�
 
 | 項目 | Linux（Ubuntu） | Windows 11 |
 |---|---|---|
-| kanata | 修正を適用した kanata（`install.sh` がビルドする） | リリースの実行ファイル（ビルド不要）。コンソール版の 1.12.0 で動作する。トレイに常駐する版は **未確認** |
+| kanata | 修正を適用した kanata（`install.sh` がビルドする） | リリースの実行ファイル（ビルド不要。コンソール版。[§2.1](#21-前提条件)）。トレイに常駐する版は **未確認** |
 | キー入力の取得と送出 | evdev・uinput | 標準の低水準キーボードフック（LLHOOK）と SendInput（追加のドライバは不要） |
 | kanata の設定ファイル | 常駐サービスが、設定ファイル（`config.env`）と配列差分ファイルから、起動のたびに生成する | 生成済みの `kbd/` を使用する（[§2.1](#21-前提条件)）。変更の方法は [§4](#4-設定の変更) |
 | インストール・アンインストール | `install.sh`・`uninstall.sh` | ×（[§2](#2-kanata-単体で使う方法) の手順で起動する） |
@@ -59,7 +59,7 @@ Linux 版（Ubuntu）と Windows 11 の対応の状況は、次の各節のと�
 
 ### 2.1 前提条件
 
-- kanata の Windows 版（[kanata のリリース](https://github.com/jtroo/kanata/releases)の `windows-binaries-x64.zip`）のうち、コンソール版の `kanata_windows_tty_winIOv2_x64.exe`（標準の LLHOOK を使用するもの）を使用する。名前に `wintercept` の付くものは、Interception（キー入力を取得する追加のドライバ）用なので使用しない。
+- kanata の Windows 版（[kanata のリリース](https://github.com/jtroo/kanata/releases)の 1.13.0 以降の `windows-binaries-x64.zip`）のうち、コンソール版の `kanata_windows_tty_winIOv2_x64.exe`（標準の LLHOOK を使用するもの）を使用する。1.12.0 までは、生成した設定ファイルを読み込めない（環境固有設定の `windows-sync-keystates none` の値を読めないため。[§3](#3-制約と注意)）。名前に `wintercept` の付くものは、Interception（キー入力を取得する追加のドライバ）用なので使用しない。
 - このリポジトリを、`git clone` するか、GitHub のリポジトリのページの「Code」→「Download ZIP」でダウンロードして展開する。
 - このリポジトリの `kbd/` の、配列プロファイル（kanata に指定するファイル。`nicola.kbd` または `nicola-lag-tolerant.kbd`）と、環境固有設定（`user-custom.kbd`。配列プロファイルが読み込む）を使用する（配列の違いは[kanata の設定ファイルの手引き §1.2](kanata-kbd.md#12-生成済みの設定ファイル)）。
 - IME はローマ字入力にする（Microsoft IME の既定）。
@@ -88,7 +88,7 @@ Windows で kanata を使用するときは、次の点に注意する。
 - **管理者の権限のウィンドウ:** 通常の権限の kanata は、管理者の権限で動作するウィンドウ（管理者のターミナル等）では機能せず、NICOLA で入力できない（Windows の権限の仕組みによる）。そこで使用するには、kanata を管理者の権限で起動する。
 - **IME と NICOLA のずれ:** NICOLA 切替キーの方式は IME の実際の状態を見ないので、タスクバーのアイコンで IME を切り替えたときや、IME の状態の異なるウィンドウに切り替えたときに、IME と NICOLA がずれる。ずれたときは、タスクバーのアイコン等で IME だけを切り替えて、NICOLA に合わせる（半角/全角は両方を切り替えるので、ずれは解消しない）。
 - **z＋キーの記号:** `〜`（`z-`）・`『`（`z[`）・`』`（`z]`）は Mozc 系の IME のローマ字で、Microsoft IME では z と記号がそのまま入力される。これらの記号を使用する場合は、Google 日本語入力（ローマ字表が Mozc と同じ。**未確認**）にするか、配列プロファイルの面の文字を、Microsoft IME で入力できる文字に変更する（[kanata の設定ファイルの手引き §2.2](kanata-kbd.md#22-文字の割り当ての変更)）。
-- **kanata のログ:** Ctrl＋変換などの後に、`Unexpected keycode is pressed in kanata but not in Windows. Clearing kanata states` と表示されることがある。IME が処理したキーを Windows が押されていないものとして扱い、kanata が保持している押下の状態を消去したことを示す。確認した範囲（Ctrl を押したままの連打等）では、入力への影響はない。
+- **キーの状態の同期を切っている:** 環境固有設定は、kanata のキーの状態の同期を切っている（`windows-sync-keystates none`。理由は[設計書 §10.1](design.md#101-使用するバージョンと修正)）。そのため、Win+L（ロック）や Ctrl+Alt+Del の直後に、kanata がそのとき押していたキー（Win・Ctrl・Alt）を押されたままと扱い、文字がローマ字のまま入力される（NICOLA が OFF のように見える）ことがある。戻すには、そのキーを押して離す。
 
 ## 4. 設定の変更
 

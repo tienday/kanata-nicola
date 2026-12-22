@@ -5,10 +5,12 @@ members = ["crates/*"]
 exclude = ["target"]
 
 [workspace.package]
-version = "1.2.1"
+version = "1.3.0"
 edition = "2021"
-# kanata (the patched build and the dev-dependency for the simulation tests) needs 1.85.
-rust-version = "1.85"
+# The simulation tests need this version (the dependencies of the kanata dev-dependency, as Cargo.lock resolves
+# them); the patched build of kanata (platform/linux/kanata/build.sh, with kanata's own Cargo.lock) builds with this
+# one or older.
+rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 publish = false
 

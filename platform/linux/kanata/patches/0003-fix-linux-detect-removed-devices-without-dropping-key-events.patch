@@ -20,7 +20,7 @@ EVIOCGKEY before reading: the two events are gone (EVIOCGID keeps them).
 ---
 --- a/src/oskbd/linux.rs
 +++ b/src/oskbd/linux.rs
-@@ -266,12 +266,17 @@
+@@ -268,12 +268,17 @@
      /// the same path is not mistaken for the still-registered dead one. Needed when the
      /// inotify CREATE for the new node is processed before the old fd reports ENODEV.
      fn remove_stale_devices(&mut self) {

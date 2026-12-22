@@ -14,4 +14,4 @@ nicola-layout.workspace = true
 nicola-testcases.workspace = true
 # Loads Kanata as a library and runs the generated .kbd in simulation.
 # Pinned to the same version as the patched kanata used on the real machine (platform/linux/kanata).
-kanata = { version = "=1.11.0", default-features = false, features = ["simulated_output"] }
+kanata = { version = "=1.13.0", default-features = false, features = ["simulated_output"] }

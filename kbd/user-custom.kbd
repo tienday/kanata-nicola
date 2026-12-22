@@ -9,6 +9,8 @@
   process-unmapped-keys yes
   ;; レイヤの切り替えをログに出力しない（親指キーを押すたびに出力されるため）。
   log-layer-changes no
+  ;; 変更しない（Windows のキーの状態の同期を切る。同期は、日本語のキーボードのキー等で誤動作するため。docs/windows.md）。none は kanata 1.13.0 以降の値。
+  windows-sync-keystates none
 )
 
 (defvar

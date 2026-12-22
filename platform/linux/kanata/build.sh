@@ -10,9 +10,9 @@ cd "$(dirname "$0")/../../.."
 
 # The same version as the kanata dev-dependency of crates/nicola-kbdgen, which the simulation tests run (a test
 # compares them).
-version=1.11.0
+version=1.13.0
 # SHA-256 of that version's .crate on crates.io (same as the value in cargo's registry)
-sha256=256eb31e07bc8768982e6206344fdd70cdb4a7f5b255930ab66bf2bc5741bb8f
+sha256=0aab4daeb1d3a4fed4c80645bd0885bdaabaf2f0be8f93f150eaf7ee37177d2c
 work=target/kanata-patched
 crate="$work/kanata-$version.crate"
 src="$work/kanata-$version"

@@ -1,7 +1,7 @@
 //! Generator tests: the romaji table covers every symbol in the layout, kanata can load every
-//! generated form, the prebuilt files in `kbd/` are up to date, the docs name only those files and the versions and
-//! options of the build, `--version` prints the version of the package and `-h` the same as `--help`, and the examples
-//! of editing them by hand and of an extra kanata file load.
+//! generated form, the prebuilt files in `kbd/` are up to date, the docs name only those files, the settings of the
+//! environment file and the versions and options of the build, `--version` prints the version of the package and `-h`
+//! the same as `--help`, and the examples of editing them by hand and of an extra kanata file load.
 
 mod common;
 mod repository;
@@ -260,13 +260,37 @@ fn prebuilt_files_are_up_to_date() {
     assert_eq!(a.env_file(), env_file, "{hint}");
     assert_eq!(b.env_file(), a.env_file());
     // Nothing for one OS (kanata's options for one OS start with its name): Windows uses kbd/ as it is
-    // (docs/windows.md).
-    for file in [a.main_file(), b.main_file(), a.env_file()] {
-        let settings: Vec<&str> = file.lines().filter(|l| !l.trim_start().starts_with(";;")).collect();
+    // (docs/windows.md). The one exception, windows-sync-keystates, kanata reads on Linux too (the simulation
+    // tests load it); it is in the environment file, once.
+    let sync = "windows-sync-keystates none";
+    for (file, syncs) in [(a.main_file(), 0), (b.main_file(), 0), (a.env_file(), 1)] {
+        let settings: Vec<&str> = file.lines().map(str::trim).filter(|l| !l.starts_with(";;")).collect();
+        assert_eq!(settings.iter().filter(|l| **l == sync).count(), syncs, "{sync}: {file}");
         for os in ["linux-", "windows-", "macos-"] {
-            assert!(!settings.iter().any(|l| l.contains(os)), "{os}: {file}");
+            assert!(!settings.iter().any(|l| *l != sync && l.contains(os)), "{os}: {file}");
         }
     }
+}
+
+/// The items of docs/kanata-kbd.md §2.1 written with their value (`process-unmapped-keys yes` and so on) are the
+/// settings of the `defcfg` that the generator writes by default, in order.
+#[test]
+fn docs_list_the_settings_of_the_environment_file() {
+    let doc = fs::read_to_string(repo().join("docs/kanata-kbd.md")).unwrap();
+    let section = doc.split("\n### 2.1 ").nth(1).expect("docs/kanata-kbd.md has §2.1");
+    let section = section.split("\n### ").next().unwrap();
+    // "| `process-unmapped-keys yes` | …"; the items without a value are not in the default defcfg
+    // (linux-dev-names-… come from options or by hand, keys-as-ctrl is a defvar).
+    let in_doc: Vec<&str> = section
+        .lines()
+        .filter_map(|l| l.strip_prefix("| `"))
+        .map(|l| l.split('`').next().unwrap())
+        .filter(|item| item.contains(' '))
+        .collect();
+    let env_file = generate_parts(&LayoutDef::parse(NICOLA_J).unwrap(), &Options::default()).unwrap().env_file();
+    let defcfg = env_file.split("(defcfg\n").nth(1).unwrap().split("\n)").next().unwrap();
+    let generated: Vec<&str> = defcfg.lines().map(str::trim).filter(|l| !l.starts_with(";;")).collect();
+    assert_eq!(in_doc, generated, "the items of docs/kanata-kbd.md §2.1");
 }
 
 /// The list of sections in the header names the section headings of the file, in order.

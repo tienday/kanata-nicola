@@ -63,7 +63,7 @@ pub fn simulate_raw(cfg: &str, input: &str) -> Vec<(String, u64)> {
                     Action::Up => KeyValue::Release,
                     Action::Repeat => KeyValue::Repeat,
                 };
-                k.handle_input_event(&KeyEvent { code: str_to_oscode(kn).unwrap(), value }).unwrap();
+                k.handle_input_event(&KeyEvent::new(str_to_oscode(kn).unwrap(), value)).unwrap();
             }
         }
     }

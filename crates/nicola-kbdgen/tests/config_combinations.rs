@@ -661,7 +661,7 @@ exit 0"#;
     std::fs::copy(kanata_dir.join("build.sh"), copy.join("platform/linux/kanata/build.sh")).unwrap();
     std::fs::copy(repo().join("platform/linux/config.sh"), copy.join("platform/linux/config.sh")).unwrap();
     let built = copy.join("target/kanata-patched/kanata");
-    write_executable(&built, "#!/bin/sh\necho 'kanata 1.11.0'\n");
+    write_executable(&built, "#!/bin/sh\n");
     let stamp = bash(&dir, &copy, "platform/linux/kanata/build.sh --stamp", &[], &[]);
     assert!(stamp.ok, "{}", stamp.stderr);
     std::fs::write(copy.join("target/kanata-patched/kanata.stamp"), &stamp.stdout).unwrap();
@@ -812,9 +812,9 @@ fn ime_note() {
 }
 
 /// install.sh's check of the build tools (config.sh nicola_check_build_tools), with only stand-ins in PATH: each one
-/// missing in turn, pkg-config without the D-Bus development files (TEST_NO_DBUS), and for Rust: installed in
-/// ~/.cargo but not on PATH (`home-cargo`), and a cargo whose --version prints TEST_CARGO (the rust-version of
-/// Cargo.toml if unset) older or later than that, or nothing.
+/// missing in turn, pkg-config without the D-Bus or the udev development files (TEST_NO_DBUS, TEST_NO_UDEV), and
+/// for Rust: installed in ~/.cargo but not on PATH (`home-cargo`), and a cargo whose --version prints TEST_CARGO
+/// (the rust-version of Cargo.toml if unset) older or later than that, or nothing.
 #[test]
 fn build_tools_check() {
     let dir = case_dir("build-tools");
@@ -832,7 +832,8 @@ fn build_tools_check() {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&home).unwrap();
-        let pkg_config = "#!/bin/sh\n[ \"$*\" = '--exists dbus-1' ] && [ -z \"$TEST_NO_DBUS\" ]\n";
+        let pkg_config = "#!/bin/sh\ncase \"$*\" in\n'--exists dbus-1') [ -z \"$TEST_NO_DBUS\" ] ;;\n\
+                          '--exists libudev') [ -z \"$TEST_NO_UDEV\" ] ;;\n*) exit 1 ;;\nesac\n";
         let cargo = "#!/bin/sh\n[ \"$1\" = --version ] && echo \"$TEST_CARGO\"\n";
         for tool in have {
             let (path, script) = match *tool {
@@ -866,7 +867,9 @@ fn build_tools_check() {
         assert_eq!(stderr.contains("sh.rustup.rs"), tool == "cargo", "{tool}: {stderr}");
     }
     let (ok, stderr) = check(&all, &[("TEST_NO_DBUS", "1")]);
-    assert!(!ok && stderr.contains("D-Bus development files"), "{stderr}");
+    assert!(!ok && stderr.contains("D-Bus development") && !stderr.contains("udev development"), "{stderr}");
+    let (ok, stderr) = check(&all, &[("TEST_NO_UDEV", "1")]);
+    assert!(!ok && stderr.contains("udev development") && !stderr.contains("D-Bus development"), "{stderr}");
     // Both.
     let (ok, stderr) = check(&["pkg-config", "curl", "patch"], &[]);
     assert!(!ok && stderr.contains("sudo apt install") && stderr.contains("sh.rustup.rs"), "{stderr}");

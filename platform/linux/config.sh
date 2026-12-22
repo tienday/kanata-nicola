@@ -112,9 +112,10 @@ nicola_config() {
   port=$((10#${NICOLA_KANATA_PORT:-$nicola_default_port})) # checked above; read as decimal (09999 -> 9999)
   ime_sync="${NICOLA_IME_SYNC:-0}"
   kanata_args=()
-  # How long kanata sleeps before each rescan of /dev/input, which stops all input meanwhile. Unset: 0 for our patched
-  # kanata, which also rescans when udev sets a device's permissions; kanata's default 200 ms for another one
-  # (NICOLA_KANATA_BIN), which without that fix needs the wait to open a keyboard that was just connected.
+  # How long kanata waits before each rescan of /dev/input; keys typed on a keyboard that was just connected bypass
+  # kanata until it is grabbed. Unset: 0 for our patched kanata, which also rescans when udev sets a device's
+  # permissions; kanata's default 200 ms for another one (NICOLA_KANATA_BIN), which without that fix needs the wait
+  # to open a keyboard that was just connected.
   if [[ -n "${NICOLA_WAIT_DEVICE_MS:-}" ]]; then
     kanata_args+=(--wait-device-ms "$((10#$NICOLA_WAIT_DEVICE_MS))")
   elif [[ -z "${NICOLA_KANATA_BIN:-}" ]]; then
@@ -170,15 +171,12 @@ nicola_version() {
   echo "kanata-nicola ${version:-?}"
 }
 
-# Our patched build carries three fixes for keyboard reconnects (platform/linux/kanata/README.md):
-# 0001 = upstream #2129, in releases from this version on; 0002 = rescan when udev sets a device
-# node's permissions, and 0003 = do not drop queued key events at a rescan (a bug of 0001), in no release yet.
-# And 0004: its TCP port (IME sync) takes ChangeLayer and requests only, not the commands that load another
-# configuration or act on virtual keys, which any local process could send.
+# The first release with upstream #2129 (repeated reconnects). The fixes our patched build adds:
+# platform/linux/kanata/README.md.
 NICOLA_KANATA_FIXED_VERSION=1.13.0
 NICOLA_KANATA_PATCHED=target/kanata-patched/kanata
 
-# The kanata to use: NICOLA_KANATA_BIN if set, otherwise our build of kanata with the upstream fix
+# The kanata to use: NICOLA_KANATA_BIN if set, otherwise our patched build of kanata
 # (platform/linux/kanata/README.md) if present, otherwise kanata on PATH. Returns 1 (with a message) if none.
 nicola_kanata_bin() {
   if [[ -n "${NICOLA_KANATA_BIN:-}" ]]; then
@@ -222,8 +220,8 @@ nicola_check_kanata_version() {
   echo "warning: kanata $version ($bin) is not our patched build, which also rescans when udev sets a device's" >&2
   echo "  permissions (without it, a keyboard connected right after resume can stay without NICOLA), does not" >&2
   echo "  drop key events when it rescans (with #2129 alone, a key can stay held when another device connects)," >&2
-  echo "  and with IME sync takes only layer changes and queries on its TCP port (any local process can connect;" >&2
-  echo "  through another kanata's port, it can load a configuration of its own, which can also read the keys)." >&2
+  echo "  and with IME sync takes only layer changes and queries on its TCP port (through another kanata's port," >&2
+  echo "  any local process can type text, and with kanata before 1.13.0 also read the keys)." >&2
   echo "  Unset NICOLA_KANATA_BIN to use our patched build (platform/linux/kanata/README.md)." >&2
   return 1
 }
@@ -239,14 +237,16 @@ nicola_version_number() {
 # Run at the top of the repository (for Cargo.toml).
 nicola_check_build_tools() {
   # The commands of docs/usage.md §2 (a test compares them).
-  local apt='sudo apt install build-essential pkg-config libdbus-1-dev curl patch git'
+  local apt='sudo apt install build-essential pkg-config libdbus-1-dev libudev-dev curl patch git'
   local rustup="curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
   local missing=() packages rust='' cargo_home=${CARGO_HOME:-$HOME/.cargo} need='' version have line c
   command -v cc >/dev/null || missing+=("cc (a C compiler and linker)")
   if ! command -v pkg-config >/dev/null; then
     missing+=("pkg-config")
-  elif ! pkg-config --exists dbus-1; then
-    missing+=("the D-Bus development files (dbus-1)")
+  else
+    pkg-config --exists dbus-1 || missing+=("the D-Bus development files (dbus-1)")
+    # For our build of kanata: its gamepad support links libudev.
+    pkg-config --exists libudev || missing+=("the udev development files (libudev)")
   fi
   # For our build of kanata: its source is downloaded and patched.
   for c in curl patch; do

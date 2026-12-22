@@ -14,7 +14,7 @@
 | キーボード | JIS 配列。既定の親指キーは左＝無変換、右＝変換（設定により変更可。[設定リファレンス §2](settings.md#2-設定項目) の `NICOLA_THUMB_KEYS`） |
 | デスクトップのキー配列 | 日本語（xkb の `jp`） |
 | IME | fcitx5＋Mozc（推奨）、または ibus＋Mozc。Mozc は**ローマ字入力**（Mozc の既定）のまま使用する。IME 同期（[§3.1](#31-nicola-入力の-onoff)）は fcitx5 だけに対応し、ibus では NICOLA 切替キーの方式で使用する（準備は [§2.2](#22-ime-の準備)） |
-| ビルド | Rust 1.85 以降と、C のリンカ、IME 同期の常駐ツール nicola-imesync が使用する D-Bus の開発用ファイル、kanata のソースの取得と修正に使用するツール（インストールは [§2](#2-導入)） |
+| ビルド | Rust 1.90 以降と、C のリンカ、開発用ファイル（IME 同期の常駐ツール nicola-imesync が使用する D-Bus と、kanata が使用する udev）、kanata のソースの取得と修正に使用するツール（インストールは [§2](#2-導入)） |
 | kanata | 常駐サービスのインストール時に、キーボードの再接続などの修正を適用した kanata をビルドして使用する（[設計書 §10.1](design.md#101-使用するバージョンと修正)） |
 | 権限 | キーボードを読み取り、仮想キーボードを作成する権限（input・uinput グループ。[§2.1](#21-権限の設定)） |
 | 常駐 | systemd のユーザサービス |
@@ -26,7 +26,7 @@
 1. ビルドに必要なパッケージをインストールする。
 
    ```sh
-   sudo apt install build-essential pkg-config libdbus-1-dev curl patch git
+   sudo apt install build-essential pkg-config libdbus-1-dev libudev-dev curl patch git
    ```
 
 2. Rust を [rustup](https://rustup.rs) でインストールする。
@@ -199,7 +199,7 @@ journalctl --user -u kanata-nicola-imesync --since today             # IME の�
 | IME が OFF なのに NICOLA が ON（ローマ字がそのまま入力される） | NICOLA 切替キーの方式のずれ。IME の側で合わせる（[§3.1](#31-nicola-入力の-onoff)）。fcitx5 の場合は、IME 同期（`NICOLA_IME_SYNC=1`）にすると起きない |
 | IME 同期で、NICOLA が IME に追従しない（Mozc が直接入力・英数のときも ON になる等） | GNOME では、トレイを表示する拡張か入力パネルの拡張が有効かを確認する（[§2.2](#22-ime-の準備)）。IME の状態を読み取れているかは、`cargo run -q --release -p nicola-imesync -- --dry-run` で確認できる。Mozc のモードを変更するたびに `fcitx5=2 im=mozc mozc=hiragana -> nicola` のような行が表示され、ひらがな・カタカナで `-> nicola`、それ以外で `-> base` の場合は、正しく読み取れている |
 | キーが押されたままになった | そのキーを一度押して離す。解消しない場合は、非常停止する（[§3.2](#32-起動停止)） |
-| キーボードを接続したときに、どのキーボードでも入力できなくなった（非常停止も機能しない） | kanata は、接続したキーボードのキーがすべて離されるまで、ほかのキーボードの入力も処理しない。接続したキーボードで押されているキーを離す。解消しない場合は、そのキーボードを取り外す |
+| キーボードを接続したときに、どのキーボードでも入力できなくなった（非常停止も機能しない） | kanata は、接続したキーボードのキーがすべて離されるまで（最大で数秒）、ほかのキーボードの入力も処理しない。接続したキーボードで押されているキーを離す。解消しない場合は、そのキーボードを取り外す |
 | 外付けキーボードを接続し直した後は、NICOLA で入力できない | ログでキーボードの再取得を確認する（上の 2 つ目のコマンド）。`NICOLA_KANATA_BIN` で別の kanata を指定している場合は、その指定を削除して `platform/linux/install.sh` を実行し、修正を適用した kanata を使用する |
 | ログイン画面で、パスワードを入力してもログインできない（ログアウトせずに利用者を切り替えた後） | 前の利用者の kanata が NICOLA のまま残り、パスワードを変換している。非常停止（左Ctrl+Space+Esc）でその kanata を停止してから入力する（[§3.2](#32-起動停止)） |
 

@@ -4,11 +4,12 @@ Subject: [PATCH] tcp server: take ChangeLayer and the requests only
 
 The TCP server has no authentication: any process on the machine can connect,
 including those of other users and sandboxed applications that share the host
-network. Besides switching the layer, it could make kanata load a
-configuration file of its choice (ReloadFile, and Reload*), act on virtual keys
-(ActOnFakeKey) or move the mouse (SetMouse). A configuration that kanata loads
-this way decides what every key does, and can also report keys to the
-connected clients.
+network. Besides switching the layer, it can act on the virtual keys of the
+configuration (ActOnFakeKey), make kanata reload its configuration files
+(Reload*, and ReloadFile for the files passed with --cfg), move the mouse
+(SetMouse) and change what it is notified of (Subscribe). With a configuration
+that types text through virtual keys, as kanata-nicola's does, acting on them
+types characters of the client's choice.
 
 kanata-nicola uses the port for IME sync, which sends ChangeLayer only. Take
 ChangeLayer and the requests that change nothing (Hello, Request*); answer any
@@ -17,14 +18,15 @@ message.
 ---
 --- a/src/tcp_server.rs
 +++ b/src/tcp_server.rs
-@@ -190,6 +190,30 @@
+@@ -272,6 +272,31 @@
                                  match v {
                                      Ok(event) => {
                                          log::debug!("tcp server received command: {:?}", event);
 +                                        // Only ChangeLayer and the requests that change nothing. Any local
 +                                        // process can connect (there is no authentication), and the other
-+                                        // commands would let it load another configuration, act on virtual
-+                                        // keys or move the mouse.
++                                        // commands would let it act on virtual keys (and so type text with a
++                                        // configuration that types with them), reload the configuration,
++                                        // move the mouse or change its subscriptions.
 +                                        if !matches!(
 +                                            event,
 +                                            ClientMessage::ChangeLayer { .. }
@@ -46,5 +48,5 @@ message.
 +                                            break;
 +                                        }
                                          match event {
-                                             ClientMessage::ChangeLayer { new } => {
-                                                 kanata.lock().change_layer(new);
+                                             ClientMessage::Subscribe(options) => {
+                                                 let allow_keylogging =
