@@ -12,8 +12,11 @@
 //! The NICOLA toggle key of the prebuilt configuration files (kbd/) stays: kanata switches its layer at once, and
 //! the key goes on to the IME, which switches too. If the IME does not, kanata is made to follow it ([`Follow`]).
 //!
-//! Only documented Win32 functions that have long been stable are called (in user32, imm32 and kernel32 of
-//! Windows), so that an update of Windows does not call for a new build.
+//! Only Win32 functions that have long been in Windows are called (user32, imm32 and kernel32). The way the IME
+//! state is read, though, is not in Microsoft's documentation: it documents `WM_IME_CONTROL` for the IME windows of
+//! an application's own, and the requests that read the state are only in immdev.h of the Windows SDK. This relies
+//! on the compatibility of IMM32, and is what an update of Windows could break: the log would then show the IME as
+//! unreadable, or as closed whatever its state.
 
 use std::path::Path;
 use std::ptr::{null, null_mut};
@@ -21,9 +24,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_TIMEOUT, HANDLE, HWND, SYSTEMTIME,
+    CloseHandle, GetLastError, SetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_TIMEOUT, HANDLE, HWND,
+    SYSTEMTIME,
 };
-use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE};
+use windows_sys::Win32::System::Console::{
+    AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -38,7 +44,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::imm::{Follow, Ime, Send, Why};
-use crate::kanata::{ConnLog, Kanata};
+use crate::kanata::{ConnLog, Kanata, RETRY};
 use crate::Res;
 
 // Defaults of the options of Windows (the help shows them from here).
@@ -55,8 +61,7 @@ impl Default for Opts {
     }
 }
 
-/// The lines of the help for the options of Windows. (No line continuation before the first line: it would drop the
-/// indent.)
+/// The lines of the help for the options of Windows.
 pub fn usage() -> String {
     format!(
         "  --poll-ms <n>       interval for reading the IME state, which sends no notification of its changes
@@ -88,10 +93,7 @@ const IMC_GETOPENSTATUS: usize = 0x0005;
 /// How long to wait for the answer of a window: it answers at once unless it is busy. A hung one is not waited for.
 const ANSWER_TIMEOUT_MS: u32 = 100;
 
-/// How often to try connecting while kanata cannot be reached.
-const RETRY: Duration = Duration::from_secs(1);
-
-/// The named mutex of the nicola-imesync of this logon session.
+/// The named mutex of the nicola-imesync of this session.
 const INSTANCE_MUTEX: &str = r"Local\kanata-nicola-imesync";
 
 pub fn run(o: &crate::Opts) -> Res<()> {
@@ -112,11 +114,11 @@ pub fn run(o: &crate::Opts) -> Res<()> {
     let mut last: Option<(Ime, Option<String>)> = None;
     let mut cause = "start";
     loop {
-        let (ime, pid) = read_ime();
+        let (ime, focus) = read_ime();
         let want = ime.wants_nicola().map(|on| if on { o.on_layer.as_str() } else { o.off_layer.as_str() });
         // The process of the foreground window, only with --dry-run: in the log of the one in use, it would record
         // which applications the user used, and when.
-        let state = (ime, o.dry_run.then(|| names.of(pid)));
+        let state = (ime, o.dry_run.then(|| names.of(focus.pid)));
         if last.as_ref() != Some(&state) {
             let process = state.1.as_ref().map(|name| format!("{name}: ")).unwrap_or_default();
             log!("{process}{ime} -> {}  (by {cause})", want.unwrap_or("keeping the layer"));
@@ -127,28 +129,14 @@ pub fn run(o: &crate::Opts) -> Res<()> {
             if !kanata.connected() && Instant::now() >= next_connect {
                 // Not more often: a failure takes up to the connection's time-out, and nothing is read meanwhile.
                 next_connect = Instant::now() + RETRY;
-                if let Err(e) = kanata.connect() {
-                    conn_log.failed(&*e);
+                match kanata.connect() {
+                    Ok(()) => conn_log.connected(),
+                    Err(e) => conn_log.failed(&*e),
                 }
             }
             if kanata.connected() {
-                match want {
-                    None => follow.unknown(),
-                    Some(want) => {
-                        let layer = kanata.layer();
-                        if let Some(why) = follow.decide(want, layer.as_deref(), Instant::now()) {
-                            if why == Send::Correct {
-                                log!(
-                                    "kanata switched to {} itself, and the IME did not follow; layer {want}",
-                                    layer.as_deref().unwrap_or("?")
-                                );
-                            }
-                            match kanata.send(want) {
-                                Ok(()) => conn_log.ok(want),
-                                Err(e) => conn_log.failed(&*e),
-                            }
-                        }
-                    }
+                if let Err(e) = follow_ime(&mut kanata, &mut follow, want, focus.window) {
+                    conn_log.failed(&*e);
                 }
             }
         }
@@ -156,13 +144,45 @@ pub fn run(o: &crate::Opts) -> Res<()> {
     }
 }
 
-/// Reads the IME state of the focused window. Also gives the process of the foreground window (0 if none).
-fn read_ime() -> (Ime, u32) {
+/// Sends kanata `want`, the layer of the IME state of `window`, when [`Follow`] says so; sends a layer again that
+/// kanata did not report ([`Kanata::confirm`]).
+fn follow_ime<'a>(kanata: &mut Kanata, follow: &mut Follow<'a>, want: Option<&'a str>, window: usize) -> Res<()> {
+    let now = Instant::now();
+    kanata.confirm(now)?;
+    let Some(want) = want else {
+        follow.unknown(window);
+        return Ok(());
+    };
+    let layer = kanata.layer();
+    match follow.decide(want, window, layer.as_deref(), now) {
+        None => Ok(()),
+        Some(why) => {
+            if why == Send::Correct {
+                log!(
+                    "kanata switched to {} itself, and the IME did not follow; layer {want}",
+                    layer.as_deref().unwrap_or("?")
+                );
+            }
+            kanata.send(want)
+        }
+    }
+}
+
+/// The window whose IME state is read.
+struct Focus {
+    /// The focused window (its handle, as a number that tells windows apart; 0 if there is none).
+    window: usize,
+    /// The process of the foreground window (0 if there is none).
+    pid: u32,
+}
+
+/// Reads the IME state of the focused window.
+fn read_ime() -> (Ime, Focus) {
     // SAFETY: the calls fill only what is given to them here. A window may close meanwhile; the calls then fail.
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.is_null() {
-            return (Ime::Unreadable(Why::NoForeground), 0);
+            return (Ime::Unreadable(Why::NoForeground), Focus { window: 0, pid: 0 });
         }
         let mut pid = 0;
         let thread = GetWindowThreadProcessId(foreground, &mut pid);
@@ -172,9 +192,10 @@ fn read_ime() -> (Ime, u32) {
         } else {
             foreground
         };
+        let focused = Focus { window: focus as usize, pid };
         let ime_window = ImmGetDefaultIMEWnd(focus);
         if ime_window.is_null() {
-            return (Ime::Unreadable(Why::NoIme), pid);
+            return (Ime::Unreadable(Why::NoIme), focused);
         }
         let ime = match ask(ime_window, IMC_GETOPENSTATUS) {
             Err(why) => Ime::Unreadable(why),
@@ -185,15 +206,17 @@ fn read_ime() -> (Ime, u32) {
                 Err(why) => Ime::Unreadable(why),
             },
         };
-        (ime, pid)
+        (ime, focused)
     }
 }
 
 /// The answer of an IME window to `request` of `WM_IME_CONTROL`.
 fn ask(ime_window: HWND, request: usize) -> Result<usize, Why> {
     let mut answer = 0;
-    // SAFETY: answer is ours to fill; a window handle that is no longer valid makes the call fail.
+    // SAFETY: answer is ours to fill; a window handle that is no longer valid makes the call fail. The error code is
+    // cleared first: the call does not always set it when it fails (its documentation).
     let sent = unsafe {
+        SetLastError(0);
         SendMessageTimeoutW(ime_window, WM_IME_CONTROL, request, 0, SMTO_ABORTIFHUNG, ANSWER_TIMEOUT_MS, &mut answer)
     };
     if sent != 0 {
@@ -331,12 +354,20 @@ pub fn local_time() -> String {
 
 /// Prints to the terminal that started it, if any (`--help`, `--dry-run`). As a program of the Windows subsystem, it
 /// has no console of its own (so that no window opens when it is started from a task or Explorer): its output goes
-/// to where it is redirected (a log file), and otherwise nowhere unless it attaches to the console of the terminal.
+/// to where it is redirected, and otherwise nowhere unless it attaches to the console of the terminal: for stdout
+/// and stderr that have nothing (one of them may be redirected).
 pub fn attach_console() {
     // SAFETY: no arguments to check; it fails harmlessly without a terminal.
     unsafe {
-        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
-            AttachConsole(ATTACH_PARENT_PROCESS);
+        let (out, err) = (GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE));
+        if (out.is_null() || err.is_null()) && AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            // Attaching gives the console to a redirected one too, unless the handles were given when the process
+            // was created (cmd does not give them to a program of the Windows subsystem): its redirection is kept.
+            for (id, handle) in [(STD_OUTPUT_HANDLE, out), (STD_ERROR_HANDLE, err)] {
+                if !handle.is_null() {
+                    SetStdHandle(id, handle);
+                }
+            }
         }
     }
 }
@@ -391,7 +422,7 @@ mod tests {
     /// The calls work (whatever the foreground window is: the state cannot be known here).
     #[test]
     fn reads_the_ime_state_of_the_foreground_window() {
-        let (ime, pid) = read_ime();
-        eprintln!("{ime} (pid {pid})");
+        let (ime, focus) = read_ime();
+        eprintln!("{ime} (window {:#x}, pid {})", focus.window, focus.pid);
     }
 }

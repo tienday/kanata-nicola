@@ -1,4 +1,4 @@
-//! `nicola-e2e` — E2E test over the real device path (docs/implementation.md, tests).
+//! The Linux part of `nicola-e2e` (main.rs).
 //!
 //! Plays the case file of expected behavior (testdata/kanata_prefix_cases.toml) in real time over the path
 //! virtual keyboard (uinput) -> real kanata process -> kanata output device, and checks the output. Then checks

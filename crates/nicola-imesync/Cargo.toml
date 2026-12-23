@@ -11,8 +11,8 @@ publish.workspace = true
 dbus = "=0.9.7"
 
 # Microsoft's bindings of the Win32 API, generated from its metadata: the functions as Windows declares them, with
-# nothing added and no other dependency than windows-link. The program calls only documented functions that have
-# long been stable (src/windows.rs), so a new version is not needed for an update of Windows.
+# nothing added and no other dependency than windows-link; fixed to one version. What the program calls with it, and
+# what an update of Windows could break: src/windows.rs.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",

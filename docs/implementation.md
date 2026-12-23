@@ -123,9 +123,9 @@ rthumb = "゜"
 
 ## 4. IME 同期（nicola-imesync）
 
-nicola-imesync は、IME の状態に合わせて、kanata のレイヤを切り替える（`crates/nicola-imesync`）。IME の状態の読み取り方は、OS ごとに異なる（[設計書 §8.3](design.md#83-ime-同期の-os-ごとの実装)）。この章のオプションの後の説明（処理、読み取る状態、ログ）は、Linux の fcitx5 用のもの（方式は[設計書 §8.2](design.md#82-ime-同期の動作)）である。
+nicola-imesync は、IME の状態に合わせて、kanata のレイヤを切り替える（`crates/nicola-imesync`）。IME の状態の読み取り方は、OS ごとに異なる（[設計書 §8.3](design.md#83-ime-同期の-os-ごとの実装)）。
 
-コマンドとオプションは、次のとおり。OS ごとに異なるオプションは、表の内容の欄の初めに OS を示す。
+コマンドとオプションは、次のとおり。
 
 ```text
 # Linux
@@ -145,7 +145,9 @@ nicola-imesync [--port <n>] [--poll-ms <n>] [--on-layer <name>] [--off-layer <na
 | `-h`、`--help` | 使い方を表示する | — |
 | `-V`、`--version` | バージョンを表示する | — |
 
-nicola-imesync は、次の処理を繰り返す。
+### 4.1 Linux（fcitx5）
+
+方式は、[設計書 §8.2](design.md#82-ime-同期の動作)にある。nicola-imesync は、次の処理を繰り返す。
 
 1. D-Bus のセッションバスで、fcitx5 の状態を読み取る（読み取るものと経路は、後の表）。
 2. 設計書の ON の条件（入力メソッドは `--im`）と、状態を読み取れない場合の扱いに従って、`--on-layer` か `--off-layer` を選ぶ。
@@ -320,7 +322,7 @@ flowchart TB
 
 | 段階 | 内容 | 実行 |
 |---|---|---|
-| 単体 | 配列定義・配列差分ファイルの読み込み、送出の表（配列のすべての文字と、ローマ字で記述した面を送出できること）、kanata 設定生成器の入力の検査、nicola-imesync（ON の条件、Mozc の入力モードの読み取り、シグナルの受信〔テストが起動する dbus-daemon を使う。dbus-daemon か `XDG_RUNTIME_DIR` が無い環境では飛ばす〕、再起動した kanata へのレイヤの送信）。文書と実物の一致（生成済みの設定ファイル `kbd/` が最新であること、文書の表と例、節への参照） | `cargo test --release` |
+| 単体 | 配列定義・配列差分ファイルの読み込み、送出の表（配列のすべての文字と、ローマ字で記述した面を送出できること）、kanata 設定生成器の入力の検査、nicola-imesync（ON の条件、Mozc の入力モードの読み取り、シグナルの受信〔テストが起動する dbus-daemon を使う。dbus-daemon か `XDG_RUNTIME_DIR` が無い環境では飛ばす〕、再起動した kanata へのレイヤの送信、Windows の IME の状態の判定と、切替キーとのずれの補正の判定、kanata が通知するレイヤの扱い〔起動中で通知しない kanata への送り直しを含む〕）。文書と実物の一致（生成済みの設定ファイル `kbd/` が最新であること、文書の表と例、節への参照） | `cargo test --release` |
 | シミュレーション | kanata をライブラリとして組み込み、生成した設定ファイルで入力列を処理して、出力をケース表の期待値と比較する。ランダムな高速打鍵と、修飾キー・NICOLA 切替キー・配列差分ファイル等の動作も確認する | `cargo test --release` |
 | 設定の組み合わせ | `config.env` の値の組み合わせごとに、`config.sh` が変換する引数から、生成した設定ファイルの動作までを確認する。導入と常駐のスクリプト（`install-files.sh`・`service.sh`・`permissions.sh`）の動作、設定の一覧と既定値が文書と一致することも確認する。bash が必要なため、Linux だけで実行する | `cargo test --release` |
 | E2E | 仮想キーボード → 実際の kanata のプロセス → kanata の出力デバイスの経路で、ケース表を実行する。キーボードの抜き差し、TCP ポートで受け付ける命令、資源使用（CPU・メモリ）も確認する | `cargo run --release -p nicola-e2e` |

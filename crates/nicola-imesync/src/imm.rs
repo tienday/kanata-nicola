@@ -78,8 +78,8 @@ pub const GRACE: Duration = Duration::from_millis(500);
 /// Why kanata is sent the layer of the IME.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Send {
-    /// The IME state changed, or kanata's layer is not known (a new connection: a kanata that restarted is back on
-    /// its first layer).
+    /// The IME state or the focused window changed, or kanata's layer is not known (a new connection, before
+    /// kanata reports its layer).
     Follow,
     /// kanata switched to another layer itself, and the IME did not follow within [`GRACE`].
     Correct,
@@ -92,16 +92,20 @@ pub enum Send {
 pub struct Follow<'a> {
     /// The layer of the IME state read last.
     last: Option<&'a str>,
+    /// The focused window read last (also when its IME state could not be read): the IME state is that of a window.
+    window: usize,
     /// Since when kanata has been on another layer, while the IME state did not change.
     differs_since: Option<Instant>,
 }
 
 impl<'a> Follow<'a> {
-    /// Whether to send kanata `want`, the layer of the IME state read at `now`; `kanata` is kanata's layer as far
-    /// as known ([`crate::kanata::Kanata::layer`]).
-    pub fn decide(&mut self, want: &'a str, kanata: Option<&str>, now: Instant) -> Option<Send> {
-        let changed = self.last != Some(want);
+    /// Whether to send kanata `want`, the layer of the IME state of `window` (the focused window, as a number that
+    /// tells windows apart) read at `now`; `kanata` is kanata's layer as far as known
+    /// ([`crate::kanata::Kanata::layer`]).
+    pub fn decide(&mut self, want: &'a str, window: usize, kanata: Option<&str>, now: Instant) -> Option<Send> {
+        let changed = self.last != Some(want) || self.window != window;
         self.last = Some(want);
+        self.window = window;
         if kanata == Some(want) {
             self.differs_since = None;
             return None;
@@ -118,9 +122,10 @@ impl<'a> Follow<'a> {
         Some(Send::Correct)
     }
 
-    /// The IME state could not be read: kanata's layer is left as it is, and the wait for the IME to follow
-    /// starts again when it can be read.
-    pub fn unknown(&mut self) {
+    /// The IME state of `window` could not be read: kanata's layer is left as it is, and the wait for the IME to
+    /// follow starts again when it can be read.
+    pub fn unknown(&mut self, window: usize) {
+        self.window = window;
         self.differs_since = None;
     }
 }
@@ -151,59 +156,79 @@ mod tests {
         assert_eq!(Ime::Unreadable(Why::Error(87)).to_string(), "ime=unreadable (error 87)");
     }
 
+    /// Focused windows.
+    const A: usize = 0x1001;
+    const B: usize = 0x1002;
+
     #[test]
     fn kanata_follows_the_ime_at_once() {
         let t = Instant::now();
         let mut f = Follow::default();
-        // A new connection: kanata's layer is not known.
-        assert_eq!(f.decide("base", None, t), Some(Send::Follow));
-        assert_eq!(f.decide("base", Some("base"), t), None);
+        // A new connection, before kanata reports its layer.
+        assert_eq!(f.decide("base", A, None, t), Some(Send::Follow));
+        assert_eq!(f.decide("base", A, Some("base"), t), None);
         // The IME was switched without the toggle key (the mouse, another window): at once.
-        assert_eq!(f.decide("nicola", Some("base"), t), Some(Send::Follow));
-        assert_eq!(f.decide("nicola", Some("nicola"), t), None);
+        assert_eq!(f.decide("nicola", A, Some("base"), t), Some(Send::Follow));
+        assert_eq!(f.decide("nicola", A, Some("nicola"), t), None);
         // kanata restarted: its layer is not known again.
-        assert_eq!(f.decide("nicola", None, t), Some(Send::Follow));
+        assert_eq!(f.decide("nicola", A, None, t), Some(Send::Follow));
     }
 
     #[test]
     fn toggle_key_followed_by_the_ime_sends_nothing() {
         let t = Instant::now();
         let mut f = Follow::default();
-        assert_eq!(f.decide("base", Some("base"), t), None);
+        assert_eq!(f.decide("base", A, Some("base"), t), None);
         // kanata switched to nicola with the toggle key; the IME is still closed when read, then opens.
-        assert_eq!(f.decide("base", Some("nicola"), t + Duration::from_millis(5)), None);
-        assert_eq!(f.decide("base", Some("nicola"), t + Duration::from_millis(105)), None);
-        assert_eq!(f.decide("nicola", Some("nicola"), t + Duration::from_millis(205)), None);
+        assert_eq!(f.decide("base", A, Some("nicola"), t + Duration::from_millis(5)), None);
+        assert_eq!(f.decide("base", A, Some("nicola"), t + Duration::from_millis(105)), None);
+        assert_eq!(f.decide("nicola", A, Some("nicola"), t + Duration::from_millis(205)), None);
         // Long after: still nothing to send.
-        assert_eq!(f.decide("nicola", Some("nicola"), t + Duration::from_secs(5)), None);
+        assert_eq!(f.decide("nicola", A, Some("nicola"), t + Duration::from_secs(5)), None);
     }
 
     #[test]
     fn toggle_key_not_followed_by_the_ime_is_corrected_after_the_grace() {
         let t = Instant::now();
         let mut f = Follow::default();
-        assert_eq!(f.decide("base", Some("base"), t), None);
+        assert_eq!(f.decide("base", A, Some("base"), t), None);
         let t1 = t + Duration::from_millis(100);
-        assert_eq!(f.decide("base", Some("nicola"), t1), None);
-        assert_eq!(f.decide("base", Some("nicola"), t1 + GRACE - Duration::from_millis(1)), None);
-        assert_eq!(f.decide("base", Some("nicola"), t1 + GRACE), Some(Send::Correct));
-        assert_eq!(f.decide("base", Some("base"), t1 + GRACE), None);
+        assert_eq!(f.decide("base", A, Some("nicola"), t1), None);
+        assert_eq!(f.decide("base", A, Some("nicola"), t1 + GRACE - Duration::from_millis(1)), None);
+        assert_eq!(f.decide("base", A, Some("nicola"), t1 + GRACE), Some(Send::Correct));
+        assert_eq!(f.decide("base", A, Some("base"), t1 + GRACE), None);
         // Another press, again not followed: a new grace from then.
         let t2 = t1 + Duration::from_secs(3);
-        assert_eq!(f.decide("base", Some("nicola"), t2), None);
-        assert_eq!(f.decide("base", Some("nicola"), t2 + GRACE), Some(Send::Correct));
+        assert_eq!(f.decide("base", A, Some("nicola"), t2), None);
+        assert_eq!(f.decide("base", A, Some("nicola"), t2 + GRACE), Some(Send::Correct));
     }
 
-    /// While the IME cannot be read, kanata's layer stays; the grace starts again when it can be read.
+    /// Another window has its own IME state: kanata follows it at once, also when it is the same as before.
     #[test]
-    fn grace_starts_again_after_the_ime_could_not_be_read() {
+    fn kanata_follows_another_window_at_once() {
         let t = Instant::now();
         let mut f = Follow::default();
-        assert_eq!(f.decide("base", Some("base"), t), None);
-        assert_eq!(f.decide("base", Some("nicola"), t), None);
-        f.unknown();
+        assert_eq!(f.decide("base", A, Some("base"), t), None);
+        // The toggle key in A, then another window before the IME of A follows.
+        assert_eq!(f.decide("base", A, Some("nicola"), t), None);
+        assert_eq!(f.decide("base", B, Some("nicola"), t), Some(Send::Follow));
+    }
+
+    /// While the IME cannot be read, kanata's layer stays; the grace starts again when it can be read, and kanata
+    /// follows at once when another window is read.
+    #[test]
+    fn after_the_ime_could_not_be_read() {
+        let t = Instant::now();
+        let mut f = Follow::default();
+        assert_eq!(f.decide("base", A, Some("base"), t), None);
+        assert_eq!(f.decide("base", A, Some("nicola"), t), None);
+        f.unknown(A);
         let t1 = t + Duration::from_secs(2);
-        assert_eq!(f.decide("base", Some("nicola"), t1), None, "a new grace");
-        assert_eq!(f.decide("base", Some("nicola"), t1 + GRACE), Some(Send::Correct));
+        assert_eq!(f.decide("base", A, Some("nicola"), t1), None, "a new grace");
+        assert_eq!(f.decide("base", A, Some("nicola"), t1 + GRACE), Some(Send::Correct));
+        // The toggle key in a window whose IME cannot be read; then back to A, in the same state as before.
+        assert_eq!(f.decide("base", A, Some("base"), t1 + GRACE), None);
+        f.unknown(B);
+        assert_eq!(f.decide("base", A, Some("nicola"), t1 + GRACE * 2), Some(Send::Follow));
     }
 }

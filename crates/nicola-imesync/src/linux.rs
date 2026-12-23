@@ -33,7 +33,7 @@ use dbus::message::{MatchRule, MessageType};
 use dbus::strings::BusName;
 use dbus::Message;
 
-use crate::kanata::{ConnLog, Kanata};
+use crate::kanata::{ConnLog, Kanata, RETRY};
 use crate::Res;
 
 // Defaults of the options of Linux (the help shows them from here).
@@ -52,8 +52,7 @@ impl Default for Opts {
     }
 }
 
-/// The lines of the help for the options of Linux. (No line continuation before the first line: it would drop the
-/// indent.)
+/// The lines of the help for the options of Linux.
 pub fn usage() -> String {
     format!(
         "  --fallback-ms <n>   interval for reading the state just in case, when no notification arrives
@@ -491,10 +490,6 @@ fn find_in_refs(children: &[&dyn RefArg]) -> Option<i32> {
     None
 }
 
-/// How often to retry when kanata cannot be reached and no fallback read is set, and the longest
-/// sleep before checking whether kanata closed the connection.
-const RETRY: Duration = Duration::from_secs(1);
-
 pub fn run(o: &crate::Opts) -> Res<()> {
     let mut fcitx = Fcitx::new()?;
     if fcitx.menu.is_none() {
@@ -573,6 +568,7 @@ pub fn run(o: &crate::Opts) -> Res<()> {
                 break "poll".to_string();
             }
             // At least 1 ms: the library waits whole milliseconds, so less would not wait and the loop would spin.
+            // At most RETRY, to see whether kanata closed the connection.
             fcitx.conn.process(left.clamp(Duration::from_millis(1), RETRY))?;
             if let Some(sig) = fcitx.take_signal()? {
                 break format!("signal {sig}");

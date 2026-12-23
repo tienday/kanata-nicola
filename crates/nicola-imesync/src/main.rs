@@ -2,8 +2,8 @@
 //!
 //! Runs in the user session, reads the IME state, and sends layer changes to the kanata TCP port. How it reads the
 //! state depends on the system (docs/design.md, the implementation of IME sync for each OS): fcitx5 over D-Bus on
-//! Linux ([`linux`]), the IME of the focused window on Windows ([`windows`]). The options, the connection to kanata
-//! ([`kanata`]) and the log are common.
+//! Linux (`linux.rs`), the IME of the focused window on Windows (`windows.rs`). The options, the connection to
+//! kanata ([`kanata`]) and the log are common.
 //!
 //! Options: see [`usage`] (`--help`).
 
@@ -48,6 +48,8 @@ const DEFAULT_OFF_LAYER: &str = "base";
 /// `nicola-imesync <version>`: printed by `--version` and logged at the start.
 const VERSION_LINE: &str = concat!("nicola-imesync ", env!("CARGO_PKG_VERSION"));
 
+/// The help. Each OS gives the lines of its options with their indent: no line continuation (`\` at the end of a
+/// line) before the first one, which would drop it.
 fn usage() -> String {
     format!(
         "\
@@ -137,7 +139,7 @@ fn main() {
 
 fn run() -> Res<()> {
     let o = parse_args()?;
-    // Which version runs, for the log (journalctl, systemctl status; the log file on Windows).
+    // Which version runs, for the log (journalctl, systemctl status on Linux).
     log!("{VERSION_LINE}");
     os::run(&o)
 }
