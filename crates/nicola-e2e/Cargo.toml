@@ -7,7 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[dependencies]
+# Linux only (uinput, evdev); on other systems, the program only says so (src/main.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
 nicola-layout.workspace = true
 nicola-kbdgen.workspace = true
 nicola-testcases.workspace = true

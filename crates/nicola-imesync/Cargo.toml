@@ -1,11 +1,26 @@
 [package]
 name = "nicola-imesync"
-description = "Follow the IME state (fcitx5 + Mozc) and switch the kanata NICOLA layer over TCP"
+description = "Follow the IME state (fcitx5 + Mozc on Linux, the IME of the focused window on Windows) and switch the kanata NICOLA layer over TCP"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 dbus = "=0.9.7"
+
+# Microsoft's bindings of the Win32 API, generated from its metadata: the functions as Windows declares them, with
+# nothing added and no other dependency than windows-link. The program calls only documented functions that have
+# long been stable (src/windows.rs), so a new version is not needed for an update of Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_Ime",
+    "Win32_UI_WindowsAndMessaging",
+] }

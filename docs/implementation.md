@@ -12,7 +12,7 @@
 |---|---|---|
 | Rust のクレート | `crates/nicola-layout` | 配列定義ファイル・配列差分ファイルの読み込み（[§3](#3-配列定義ファイル)）、キーコード名の表 |
 | | `crates/nicola-kbdgen` | kanata 設定生成器（ライブラリとコマンド。[§2](#2-kanata-設定生成器nicola-kbdgen)）。送出の表（ローマ字）。シミュレーション（[§6.2](#62-シミュレーション)） |
-| | `crates/nicola-imesync` | IME 同期の常駐ツール（Linux の fcitx5 用。[§4](#4-ime-同期nicola-imesync)） |
+| | `crates/nicola-imesync` | IME 同期の常駐ツール（Linux の fcitx5 用と、Windows 用。[§4](#4-ime-同期nicola-imesync)） |
 | | `crates/nicola-e2e` | 実機経路の E2E（[§6.3](#63-e2e)） |
 | | `crates/nicola-testcases` | ケース表の記法と読み込み |
 | 配列の定義 | `layouts/nicola-j.toml` | NICOLA J型の配列定義（標準配列。[§3](#3-配列定義ファイル)） |
@@ -123,17 +123,23 @@ rthumb = "゜"
 
 ## 4. IME 同期（nicola-imesync）
 
-nicola-imesync は、fcitx5 の状態に合わせて、kanata のレイヤを切り替える（`crates/nicola-imesync`。方式は[設計書 §8.2](design.md#82-ime-同期の動作)）。コマンドとオプションは、次のとおり。
+nicola-imesync は、IME の状態に合わせて、kanata のレイヤを切り替える（`crates/nicola-imesync`）。IME の状態の読み取り方は、OS ごとに異なる（[設計書 §8.3](design.md#83-ime-同期の-os-ごとの実装)）。この章のオプションの後の説明（処理、読み取る状態、ログ）は、Linux の fcitx5 用のもの（方式は[設計書 §8.2](design.md#82-ime-同期の動作)）である。
+
+コマンドとオプションは、次のとおり。OS ごとに異なるオプションは、表の内容の欄の初めに OS を示す。
 
 ```text
+# Linux
 nicola-imesync [--port <n>] [--fallback-ms <n>] [--im <name>] [--on-layer <name>] [--off-layer <name>] [--dry-run]
+# Windows
+nicola-imesync [--port <n>] [--poll-ms <n>] [--on-layer <name>] [--off-layer <name>] [--dry-run]
 ```
 
 | オプション | 内容 | 既定 |
 |---|---|---|
 | `--port` | kanata の TCP ポート | 23800 |
-| `--fallback-ms` | 通知が無いときに、状態を読み取る間隔（0 で無効） | 1000 |
-| `--im` | NICOLA 入力を使う入力メソッドの名前 | `mozc` |
+| `--fallback-ms` | （Linux）通知が無いときに、状態を読み取る間隔（0 で無効） | 1000 |
+| `--im` | （Linux）NICOLA 入力を使う入力メソッドの名前 | `mozc` |
+| `--poll-ms` | （Windows）IME の状態を読み取る間隔（前面のウィンドウが切り替わったときにも読み取る） | 100 |
 | `--on-layer` / `--off-layer` | NICOLA が ON / OFF のときの kanata のレイヤ | `nicola` / `base` |
 | `--dry-run` | kanata へ送信せず、状態の変化を表示するだけにする | — |
 | `-h`、`--help` | 使い方を表示する | — |
@@ -165,7 +171,7 @@ fcitx5 の通知は、D-Bus のシグナルで受信する。受信するシグ�
 | 無視するシグナル | nicola-imesync を宛先にしたもの（同じ利用者のどのプログラムからも送信できるため） |
 | シグナルの内容 | 入力パネルへのシグナルには、入力中の文字が含まれることがある。取り出すのは、入力モードのアイコン名だけである。入力中の文字や変換の候補に、入力モードのアイコン名がそのまま含まれる場合は、次に入力モードが通知されるまで、入力モードを取り違える |
 
-次の細部は、`crates/nicola-imesync/src/main.rs` のコメントにある。
+次の細部は、`crates/nicola-imesync/src/linux.rs` のコメントにある。
 
 - fcitx5-mozc のバージョンによる、入力モードの示し方の違い
 - 続けて届くシグナルをまとめる間隔
@@ -375,7 +381,7 @@ cargo run --release -p nicola-e2e [-- [--only <case-id>] [--kanata <path>] [--wa
 
 - `/dev/uinput` と `/dev/input/event*` の読み書きの権限が必要である。
 - kanata は、`--kanata` で指定したもの、修正を適用した kanata（リポジトリの `target/kanata-patched/kanata`。実行するディレクトリによらない）、PATH の kanata の順に探す。
-- **安全策:** テスト用の kanata には、テスト用の仮想キーボード（`nicola-e2e-input`）だけを取得させる。kanata の出力デバイス（`nicola-e2e-output`）はテストが排他的に取得し、デスクトップへは出力しない。仮想キーボードは、kanata が取得するまでは、デスクトップからは通常のキーボードに見える。そのため、テスト用の kanata がそのデバイスを取得したことを確認してから（[設計書 §10.4](design.md#104-キーボードの取得と再接続の制約linux)）キーを入力し、確認できない場合は中止する。確認の方法は `crates/nicola-e2e/src/main.rs` の冒頭にある。
+- **安全策:** テスト用の kanata には、テスト用の仮想キーボード（`nicola-e2e-input`）だけを取得させる。kanata の出力デバイス（`nicola-e2e-output`）はテストが排他的に取得し、デスクトップへは出力しない。仮想キーボードは、kanata が取得するまでは、デスクトップからは通常のキーボードに見える。そのため、テスト用の kanata がそのデバイスを取得したことを確認してから（[設計書 §10.4](design.md#104-キーボードの取得と再接続の制約linux)）キーを入力し、確認できない場合は中止する。確認の方法は `crates/nicola-e2e/src/linux.rs` の冒頭にある。
 - 常駐中の kanata がある場合も、その設定ファイルがテスト用の仮想キーボードを除外している場合は、並行して実行できる（`platform/linux/` のスクリプトで生成した設定ファイルは除外している。[§5.4](#54-設定から引数への変換configsh)）。除外を確認できない場合は中止する。
 
 E2E は、ケース表のほかに、次の項目を確認する。
