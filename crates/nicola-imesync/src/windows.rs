@@ -12,6 +12,11 @@
 //! The NICOLA toggle key of the prebuilt configuration files (kbd/) stays: kanata switches its layer at once, and
 //! the key goes on to the IME, which switches too. If the IME does not, kanata is made to follow it ([`Follow`]).
 //!
+//! kanata does not see the keys released on another desktop (the lock screen, the Ctrl+Alt+Del screen, a UAC
+//! prompt), and goes on taking them as held: Win of Win+L, Ctrl and Alt of Ctrl+Alt+Del. When the input comes back to
+//! the desktop of this process (a WinEvent hook on `EVENT_SYSTEM_DESKTOPSWITCH`), kanata is asked to release them
+//! ([`DesktopReturn`], [`Kanata::release_all`]).
+//!
 //! Only Win32 functions that have long been in Windows are called (user32, imm32 and kernel32). The way the IME
 //! state is read, though, is not in Microsoft's documentation: it documents `WM_IME_CONTROL` for the IME windows of
 //! an application's own, and the requests that read the state are only in immdev.h of the Windows SDK. This relies
@@ -30,17 +35,21 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::System::Console::{
     AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
 };
+use windows_sys::Win32::System::StationsAndDesktops::{
+    CloseDesktop, GetThreadDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_READOBJECTS, HDESK, UOI_NAME,
+};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    CreateMutexW, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK, WINEVENTPROC};
 use windows_sys::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, MsgWaitForMultipleObjectsEx,
-    PeekMessageW, SendMessageTimeoutW, TranslateMessage, EVENT_SYSTEM_FOREGROUND, GUITHREADINFO, MSG,
-    MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, SMTO_ABORTIFHUNG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
-    WM_IME_CONTROL,
+    PeekMessageW, SendMessageTimeoutW, TranslateMessage, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND,
+    GUITHREADINFO, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, SMTO_ABORTIFHUNG, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_IME_CONTROL,
 };
 
 use crate::imm::{Follow, Ime, Send, Why};
@@ -100,11 +109,17 @@ pub fn run(o: &crate::Opts) -> Res<()> {
     // One per session: two would both switch kanata's layer. Not for --dry-run, which sends nothing, so that it can
     // run next to the one in use (to see what it reads).
     let _instance = if o.dry_run { None } else { Some(hold_mutex(INSTANCE_MUTEX)?) };
-    if !watch_foreground() {
+    if !watch(EVENT_SYSTEM_FOREGROUND, Some(on_foreground)) {
         log_err!(
             "note: cannot watch the foreground window (SetWinEventHook failed); reading every {} ms only",
             o.os.poll.as_millis()
         );
+    }
+    // SAFETY: the desktop of this thread is not to be closed.
+    let home = desktop_name(unsafe { GetThreadDesktop(GetCurrentThreadId()) });
+    let mut desktop = DesktopReturn::default();
+    if home.is_none() || !watch(EVENT_SYSTEM_DESKTOPSWITCH, Some(on_desktop_switch)) {
+        log_err!("note: cannot watch the switches of the desktop; after the lock screen, kanata may take keys as held");
     }
     let mut kanata = Kanata::new(o.port, [&o.on_layer, &o.off_layer]);
     let mut conn_log = ConnLog::new(o.port);
@@ -144,6 +159,12 @@ pub fn run(o: &crate::Opts) -> Res<()> {
             }
         }
         cause = wait(Instant::now() + o.os.poll);
+        if cause == "desktop" && desktop.switched(input_desktop() == home) && !o.dry_run && kanata.connected() {
+            match kanata.release_all() {
+                Ok(()) => log!("back on this desktop: asked kanata to release the keys that it takes as held"),
+                Err(e) => conn_log.failed(&*e),
+            }
+        }
     }
 }
 
@@ -240,26 +261,25 @@ unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i3
     FOREGROUND_CHANGED.store(true, Ordering::Relaxed);
 }
 
-/// Hooks the changes of the foreground window, for as long as the process runs: out of context, so the
+/// Set by the WinEvent hook when the input switches to another desktop or back; [`wait`] returns then.
+static DESKTOP_SWITCHED: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn on_desktop_switch(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    DESKTOP_SWITCHED.store(true, Ordering::Relaxed);
+}
+
+/// Hooks the WinEvent `event` with `callback`, for as long as the process runs: out of context, so the
 /// notifications come in this thread's messages, which [`wait`] handles. Whether it could.
-fn watch_foreground() -> bool {
-    // SAFETY: on_foreground lives as long as the process.
+fn watch(event: u32, callback: WINEVENTPROC) -> bool {
+    // SAFETY: the callbacks are functions, which live as long as the process.
     let hook = unsafe {
-        SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND,
-            EVENT_SYSTEM_FOREGROUND,
-            null_mut(),
-            Some(on_foreground),
-            0,
-            0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-        )
+        SetWinEventHook(event, event, null_mut(), callback, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
     };
     !hook.is_null()
 }
 
-/// Waits until `deadline` or a change of the foreground window, handling this thread's messages meanwhile (the
-/// notifications of the hook come with them). What ended the wait, for the log.
+/// Waits until `deadline`, a switch of the desktop or a change of the foreground window, handling this thread's
+/// messages meanwhile (the notifications of the hooks come with them). What ended the wait, for the log.
 fn wait(deadline: Instant) -> &'static str {
     loop {
         let mut msg = MSG::default();
@@ -269,6 +289,10 @@ fn wait(deadline: Instant) -> &'static str {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+        // The desktop first: kanata is to release the keys before anything else is done.
+        if DESKTOP_SWITCHED.swap(false, Ordering::Relaxed) {
+            return "desktop";
         }
         if FOREGROUND_CHANGED.swap(false, Ordering::Relaxed) {
             return "foreground";
@@ -282,6 +306,54 @@ fn wait(deadline: Instant) -> &'static str {
         // SAFETY: no handles to wait for.
         unsafe { MsgWaitForMultipleObjectsEx(0, null(), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
     }
+}
+
+/// Whether the input has come back to the desktop of this process, as the switches of the desktop tell.
+#[derive(Default)]
+struct DesktopReturn {
+    /// The input was on another desktop at the last switch.
+    away: bool,
+}
+
+impl DesktopReturn {
+    /// After a switch, the input is on the desktop of this process (`here`) or not: whether it came back from
+    /// another one. After Win+L it comes back twice: for the time of the lock screen, and unlocked.
+    fn switched(&mut self, here: bool) -> bool {
+        let back = self.away && here;
+        self.away = !here;
+        back
+    }
+}
+
+/// The name of the desktop that has the input ("Default", the user's), or None if this process cannot open it
+/// (that of the lock screen and the Ctrl+Alt+Del screen, "Winlogon", is denied to it).
+fn input_desktop() -> Option<String> {
+    // SAFETY: the desktop opened here is closed here.
+    unsafe {
+        let desktop = OpenInputDesktop(0, 0, DESKTOP_READOBJECTS);
+        if desktop.is_null() {
+            return None;
+        }
+        let name = desktop_name(desktop);
+        CloseDesktop(desktop);
+        name
+    }
+}
+
+/// The name of `desktop`, or None if it cannot be read.
+fn desktop_name(desktop: HDESK) -> Option<String> {
+    let mut name = [0u16; 256];
+    let mut needed = 0;
+    // SAFETY: name and needed are ours to fill, and the size given is that of name; a desktop handle that is not
+    // valid makes the call fail.
+    let read = unsafe {
+        GetUserObjectInformationW(desktop, UOI_NAME, name.as_mut_ptr().cast(), size_of_val(&name) as u32, &mut needed)
+    };
+    if read == 0 {
+        return None;
+    }
+    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    Some(String::from_utf16_lossy(&name[..len]))
 }
 
 /// Holds the named mutex `name` for as long as the process runs. An error if another process holds it.
@@ -381,8 +453,10 @@ mod tests {
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::StationsAndDesktops::GetThreadDesktop;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
-    use super::{hold_mutex, local_time, parse_option, read_ime, Opts};
+    use super::{desktop_name, hold_mutex, input_desktop, local_time, parse_option, read_ime, DesktopReturn, Opts};
 
     #[test]
     fn kana_mode_bit_is_that_of_the_sdk() {
@@ -428,5 +502,30 @@ mod tests {
     fn reads_the_ime_state_of_the_foreground_window() {
         let (ime, foreground) = read_ime();
         eprintln!("{ime} (foreground window {:#x}, pid {})", foreground.window, foreground.pid);
+    }
+
+    /// kanata is asked to release the keys once each time the input comes back from another desktop, not at a switch
+    /// that does not leave this one, nor while it is away.
+    #[test]
+    fn return_to_this_desktop() {
+        let mut d = DesktopReturn::default();
+        assert!(!d.switched(true), "never away");
+        // Win+L: away, back for the time of the lock screen, away for the password, back unlocked.
+        let lock = [false, true, false, true].map(|here| d.switched(here));
+        assert_eq!(lock, [false, true, false, true]);
+        // Away, and still away at the next switch (from the Ctrl+Alt+Del screen to a UAC prompt, say).
+        assert!(!d.switched(false));
+        assert!(!d.switched(false));
+        assert!(d.switched(true));
+        assert!(!d.switched(true), "already back");
+    }
+
+    /// The name of the desktop of this thread can be read (the input may be on another one when the test runs).
+    #[test]
+    fn reads_the_names_of_the_desktops() {
+        // SAFETY: the desktop of this thread is not to be closed.
+        let home = desktop_name(unsafe { GetThreadDesktop(GetCurrentThreadId()) });
+        assert!(home.is_some());
+        eprintln!("this desktop {home:?}, the input's {:?}", input_desktop());
     }
 }

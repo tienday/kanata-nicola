@@ -1,9 +1,10 @@
 //! The connection to the kanata TCP server (docs/design.md, TCP port), the same on every OS.
 //!
-//! Sends `{"ChangeLayer":{"new":"<layer>"}}`. When kanata closes the connection (it exited or restarted), the next
-//! use connects again and the layer is sent again, since a new kanata starts on its first layer (docs/design.md,
-//! resident services). kanata's notifications are read, so that its send buffer does not fill; those of a change of
-//! layer ([`layer_change`]) tell which of the two layers of IME sync kanata is on ([`Kanata::layer`]).
+//! Sends `{"ChangeLayer":{"new":"<layer>"}}`, and on Windows a tap of a virtual key ([`Kanata::release_all`]). When
+//! kanata closes the connection (it exited or restarted), the next use connects again and the layer is sent again,
+//! since a new kanata starts on its first layer (docs/design.md, resident services). kanata's notifications are read,
+//! so that its send buffer does not fill; those of a change of layer ([`layer_change`]) tell which of the two layers
+//! of IME sync kanata is on ([`Kanata::layer`]).
 //!
 //! What kanata 1.13.0 reports (src/tcp_server.rs, src/kanata/mod.rs): its layer, as soon as a connection is made;
 //! then a change of its layer at a tick, if it is not the layer that it reported last. A command wakes it to tick at
@@ -37,6 +38,11 @@ const RESEND: Duration = Duration::from_millis(500);
 /// than kanata takes to start. kanata also does not report a layer sent while a thumb key holds another one on top
 /// of it (until the key is released).
 const GIVE_UP: Duration = Duration::from_secs(10);
+
+/// The virtual key of the generated configuration that releases every key that kanata takes as held, and the thumb
+/// layers (`RELEASE_ALL` of nicola-kbdgen; a test checks that the names agree).
+#[cfg_attr(not(windows), allow(dead_code))]
+const RELEASE_ALL: &str = "nicola-release-all";
 
 /// Connection to the kanata TCP server.
 pub struct Kanata {
@@ -150,6 +156,19 @@ impl Kanata {
         Ok(())
     }
 
+    /// Asks kanata to release every key that it takes as held, and the thumb layers: taps [`RELEASE_ALL`]. Used on
+    /// Windows, where kanata does not see the keys released on another desktop (the lock screen). kanata answers a
+    /// name that its configuration lacks with an error, which the reader passes over, and keeps the connection.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn release_all(&mut self) -> Res<()> {
+        let Some(conn) = self.conn.as_mut() else { return Err("not connected to kanata".into()) };
+        if let Err(e) = conn.write_line(&format!(r#"{{"ActOnFakeKey":{{"name":"{RELEASE_ALL}","action":"Tap"}}}}"#)) {
+            self.conn = None;
+            return Err(e.into());
+        }
+        Ok(())
+    }
+
     /// kanata's layer as far as known on the current connection: of the two [`base_layers`](Self::new), the one
     /// sent or reported by kanata last (kanata switches it itself with the NICOLA toggle key). None when not
     /// connected, or before either. Used on Windows, where the toggle key stays (crate::imm::Follow).
@@ -183,7 +202,12 @@ impl KanataConn {
     }
 
     fn change_layer(&mut self, layer: &str) -> std::io::Result<()> {
-        self.stream.write_all(format!("{{\"ChangeLayer\":{{\"new\":\"{layer}\"}}}}\n").as_bytes())
+        self.write_line(&format!(r#"{{"ChangeLayer":{{"new":"{layer}"}}}}"#))
+    }
+
+    /// Writes one command (a line of JSON).
+    fn write_line(&mut self, command: &str) -> std::io::Result<()> {
+        self.stream.write_all(format!("{command}\n").as_bytes())
     }
 }
 
@@ -281,7 +305,7 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::time::{Duration, Instant};
 
-    use super::{layer_change, Kanata, GIVE_UP, RESEND};
+    use super::{layer_change, Kanata, GIVE_UP, RELEASE_ALL, RESEND};
 
     fn read_line(s: &TcpStream) -> String {
         s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
@@ -332,12 +356,17 @@ mod tests {
             k
         }
 
-        /// Takes the next command, which is to be a ChangeLayer: the layer sent.
-        fn take(&mut self) -> String {
+        /// Takes the next command, as it is.
+        fn command(&mut self) -> String {
             let mut line = String::new();
             self.commands.read_line(&mut line).unwrap();
-            let layer =
-                line.trim_end().strip_prefix(r#"{"ChangeLayer":{"new":""#).and_then(|l| l.strip_suffix(r#""}}"#));
+            line.trim_end().to_string()
+        }
+
+        /// Takes the next command, which is to be a ChangeLayer: the layer sent.
+        fn take(&mut self) -> String {
+            let line = self.command();
+            let layer = line.strip_prefix(r#"{"ChangeLayer":{"new":""#).and_then(|l| l.strip_suffix(r#""}}"#));
             self.layer = layer.unwrap_or_else(|| panic!("not a ChangeLayer: {line:?}")).to_string();
             if !self.starting {
                 self.tick();
@@ -506,6 +535,25 @@ mod tests {
         kanata.confirm(t + GIVE_UP + RESEND).unwrap();
         kanata.send("base").unwrap();
         assert_eq!(fake.take(), "base", "nicola was not sent again");
+    }
+
+    /// Releasing the keys taps the virtual key of the generated configuration, on the current connection. A kanata
+    /// whose configuration lacks it answers with an error and keeps the connection, which goes on working.
+    #[test]
+    fn release_all_taps_the_virtual_key_of_the_configuration() {
+        assert_eq!(RELEASE_ALL, nicola_kbdgen::RELEASE_ALL);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut kanata = Kanata::new(listener.local_addr().unwrap().port(), ["nicola", "base"]);
+        assert!(kanata.release_all().is_err(), "not connected");
+        kanata.connect().unwrap();
+        let mut fake = FakeKanata::accept(&listener, "base", false);
+        kanata.release_all().unwrap();
+        assert_eq!(fake.command(), r#"{"ActOnFakeKey":{"name":"nicola-release-all","action":"Tap"}}"#);
+        fake.write(r#"{"Error":{"msg":"unknown virtual/fake key: nicola-release-all"}}"#);
+        kanata.send("nicola").unwrap();
+        assert_eq!(fake.take(), "nicola");
+        wait_for("the layer sent not reported", || known(&kanata) == (Some("nicola".into()), None));
+        assert!(kanata.connected());
     }
 
     #[test]

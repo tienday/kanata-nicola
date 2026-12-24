@@ -1042,6 +1042,7 @@ name = "nicola-imesync"
 version = "1.3.0"
 dependencies = [
  "dbus",
+ "nicola-kbdgen",
  "windows-sys 0.61.2",
 ]
 
