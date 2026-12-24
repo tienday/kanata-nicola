@@ -130,7 +130,10 @@ pub fn run(o: &crate::Opts) -> Res<()> {
                 // Not more often: a failure takes up to the connection's time-out, and nothing is read meanwhile.
                 next_connect = Instant::now() + RETRY;
                 match kanata.connect() {
-                    Ok(()) => conn_log.connected(),
+                    Ok(()) => {
+                        conn_log.connected();
+                        follow.new_connection();
+                    }
                     Err(e) => conn_log.failed(&*e),
                 }
             }

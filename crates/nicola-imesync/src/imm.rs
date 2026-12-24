@@ -78,8 +78,8 @@ pub const GRACE: Duration = Duration::from_millis(500);
 /// Why kanata is sent the layer of the IME.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Send {
-    /// The IME state or the foreground window changed, or kanata's layer is not known (a new connection, before
-    /// kanata reports its layer).
+    /// The IME state or the foreground window changed, the connection to kanata is new
+    /// ([`Follow::new_connection`]), or kanata's layer is not known (before kanata reports it).
     Follow,
     /// kanata switched to another layer itself, and the IME did not follow within [`GRACE`].
     Correct,
@@ -131,6 +131,13 @@ impl<'a> Follow<'a> {
         self.window = window;
         self.differs_since = None;
     }
+
+    /// A new connection to kanata. kanata reports its layer as soon as the connection is made, often before the IME
+    /// state is read again: that is the layer that kanata is on (its first layer, if it restarted), not one that it
+    /// switched itself, so it is made that of the IME at once.
+    pub fn new_connection(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +182,22 @@ mod tests {
         assert_eq!(f.decide("nicola", A, Some("nicola"), t), None);
         // kanata restarted: its layer is not known again.
         assert_eq!(f.decide("nicola", A, None, t), Some(Send::Follow));
+    }
+
+    /// The layer that kanata reports on a new connection is the one that it is on, not one that it switched itself:
+    /// kanata follows the IME at once, also when the IME state and the window are as before.
+    #[test]
+    fn kanata_follows_the_ime_at_once_on_a_new_connection() {
+        let t = Instant::now();
+        let mut f = Follow::default();
+        assert_eq!(f.decide("nicola", A, Some("nicola"), t), None);
+        // kanata restarted on its first layer, and reported it before the IME state was read again.
+        f.new_connection();
+        assert_eq!(f.decide("nicola", A, Some("base"), t + Duration::from_secs(3)), Some(Send::Follow));
+        assert_eq!(f.decide("nicola", A, Some("nicola"), t + Duration::from_secs(3)), None);
+        // A kanata on the layer of the IME is sent nothing.
+        f.new_connection();
+        assert_eq!(f.decide("nicola", A, Some("nicola"), t + Duration::from_secs(6)), None);
     }
 
     #[test]
