@@ -170,9 +170,8 @@ fn follow_ime<'a>(kanata: &mut Kanata, follow: &mut Follow<'a>, want: Option<&'a
 
 /// The foreground window, in which the IME state of the focused window is read.
 struct Foreground {
-    /// Its handle, as a number that tells windows apart (0 if there is none). Not that of the focused window: a move
-    /// of the focus inside the foreground window is not another window for [`Follow`], since the IME may be still
-    /// following the toggle key then.
+    /// Its handle, as a number that tells windows apart (0 if there is none): not that of the focused window
+    /// ([`Follow::window`] says why).
     window: usize,
     /// Its process (0 if there is none).
     pid: u32,

@@ -94,7 +94,8 @@ pub struct Follow<'a> {
     last: Option<&'a str>,
     /// The foreground window read last (also when its IME state could not be read): the IME state is that of a
     /// window in it. A move of the focus inside it does not count, since the IME may be still following the toggle
-    /// key then.
+    /// key then. Neither does one back from a window in it whose IME cannot be read (a child window of another
+    /// thread or process): a toggle key pressed there is corrected only after [`GRACE`].
     window: usize,
     /// Since when kanata has been on another layer, while the IME state did not change.
     differs_since: Option<Instant>,

@@ -11,7 +11,8 @@
 //! starts, though: for about a second after it starts taking connections, it drops what would wake it, and a layer
 //! sent is reported only at the next key. If that key is the toggle key, kanata is back on the layer that it
 //! reported last and reports nothing, so a layer that kanata does not report is sent again ([`Kanata::confirm`]).
-//! The layer that kanata reported last is not reported when sent, and is not waited for.
+//! The layer that kanata reported last is not waited for when sent: kanata may not report it (it is on it, or comes
+//! back to it from a layer sent while it starts), but the toggle key after it is a change from it, and is reported.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -187,8 +188,8 @@ impl KanataConn {
 }
 
 impl Known {
-    /// `layer` is sent to kanata. kanata reports it, unless it is the one that kanata reported last: kanata is on it
-    /// already then (kanata reports a change from that one only).
+    /// `layer` is sent to kanata: it is waited for, unless it is the one that kanata reported last (see the top of
+    /// this file).
     fn sent(&mut self, layer: &str) {
         self.layer = Some(layer.to_string());
         self.unconfirmed = (self.reported.as_deref() != Some(layer)).then(|| layer.to_string());
@@ -429,8 +430,7 @@ mod tests {
         assert_eq!(known(&kanata), (Some("nicola".into()), Some("nicola".into())));
     }
 
-    /// The layer that kanata reported last is not reported again when sent (kanata is on it already): it is not
-    /// waited for, and the toggle key after it is taken.
+    /// The layer that kanata reported last is not waited for when sent, and the toggle key after it is taken.
     #[test]
     fn layer_that_kanata_reported_last_is_not_waited_for() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
