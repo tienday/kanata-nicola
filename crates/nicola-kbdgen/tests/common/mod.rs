@@ -2,7 +2,7 @@
 #![allow(dead_code)] // each test file uses part of it
 
 use kanata_state_machine::oskbd::{KeyEvent, KeyValue};
-use kanata_state_machine::{str_to_oscode, Kanata};
+use kanata_state_machine::{handle_fakekey_action, str_to_oscode, FakeKeyAction, Kanata, FAKE_KEY_ROW};
 use nicola_kbdgen::kanata_key;
 use nicola_testcases::{parse_input, Action, Step};
 
@@ -34,7 +34,8 @@ pub fn load(cfg: &str) -> Result<(), String> {
 }
 
 /// Raw simulation output (`out:↓K` etc.) with output times. Besides the tokens of the case files, the input can
-/// have `layer:<name>@<t>`: a switch of the base layer, as nicola-imesync sends it to kanata (`ChangeLayer`).
+/// have what nicola-imesync sends to kanata: `layer:<name>@<t>`, a switch of the base layer (`ChangeLayer`), and
+/// `vk:<name>@<t>`, a tap of a virtual key (`ActOnFakeKey` with `Tap`).
 pub fn simulate_raw(cfg: &str, input: &str) -> Vec<(String, u64)> {
     let _lock = KANATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut k = Kanata::new_from_str(cfg, Default::default()).expect("cfg parses");
@@ -52,6 +53,13 @@ pub fn simulate_raw(cfg: &str, input: &str) -> Vec<(String, u64)> {
             // What kanata does for ChangeLayer.
             let i = k.layer_info.iter().position(|l| l.name == layer).unwrap_or_else(|| panic!("no layer {layer}"));
             k.layout.bm().set_default_layer(i);
+            continue;
+        }
+        if let Some((vk, t)) = token.strip_prefix("vk:").and_then(|s| s.rsplit_once('@')) {
+            tick_to(&mut k, t.parse().unwrap(), &mut now);
+            // What kanata does for ActOnFakeKey.
+            let index = *k.virtual_keys.get(vk).unwrap_or_else(|| panic!("no virtual key {vk}"));
+            handle_fakekey_action(FakeKeyAction::Tap, k.layout.bm(), FAKE_KEY_ROW, index as u16);
             continue;
         }
         for step in parse_input(token) {

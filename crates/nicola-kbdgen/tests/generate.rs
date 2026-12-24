@@ -1,7 +1,8 @@
 //! Generator tests: the romaji table covers every symbol in the layout, kanata can load every
-//! generated form, the prebuilt files in `kbd/` are up to date, the docs name only those files, the settings of the
-//! environment file and the versions and options of the build, `--version` prints the version of the package and `-h`
-//! the same as `--help`, and the examples of editing them by hand and of an extra kanata file load.
+//! generated form, the virtual key that releases all keys covers them, the prebuilt files in `kbd/` are up to date,
+//! the docs name only those files, the settings of the environment file and the versions and options of the build,
+//! `--version` prints the version of the package and `-h` the same as `--help`, and the examples of editing them by
+//! hand and of an extra kanata file load.
 
 mod common;
 mod repository;
@@ -9,7 +10,7 @@ mod repository;
 use std::fs;
 
 use nicola_kbdgen::encoder::{romaji, UNSENDABLE};
-use nicola_kbdgen::{generate, generate_parts, Encoder, Options, ENV_FILE};
+use nicola_kbdgen::{generate, generate_parts, Encoder, Options, ENV_FILE, RELEASE_ALL};
 use nicola_layout::{LayoutDef, NICOLA_J};
 use repository::{documents, repo};
 
@@ -63,6 +64,40 @@ fn generated_configs_parse_in_kanata() {
         ];
         for opt in &opts {
             parses(&generate(layout, opt).unwrap(), &format!("{opt:?}"));
+        }
+    }
+}
+
+/// In every combination, the virtual key that nicola-imesync taps on Windows when the input is back on its desktop
+/// releases each key of `defsrc` and each layer that a thumb key holds, and nothing else.
+#[test]
+fn release_all_releases_every_key_and_thumb_layer() {
+    let mut overlaid = LayoutDef::parse(NICOLA_J).unwrap();
+    overlaid.apply_overlay(PRACTICAL).unwrap();
+    overlaid.apply_overlay(LAG_TOLERANT).unwrap();
+    let d = Options::default;
+    let opts = [
+        d(),
+        Options { toggle_key: None, keys_as_ctrl: vec!["KEY_CAPSLOCK".into(), "KEY_GRAVE".into()], ..d() },
+        Options { thumb_left: "KEY_SPACE".into(), ..d() },
+        Options { encoder: Encoder::Unicode, start_enabled: true, ..d() },
+    ];
+    let words = |s: &str, prefix: &str| -> Vec<String> {
+        let mut v: Vec<String> = s.split(prefix).skip(1).map(|w| w.split(')').next().unwrap().to_string()).collect();
+        v.sort();
+        v
+    };
+    for layout in [LayoutDef::parse(NICOLA_J).unwrap(), overlaid] {
+        for opt in &opts {
+            let cfg = generate(&layout, opt).unwrap();
+            let defsrc = cfg.split("\n(defsrc\n").nth(1).unwrap().split("\n)").next().unwrap();
+            let mut keys: Vec<String> = defsrc.split_whitespace().map(String::from).collect();
+            keys.sort();
+            let vk = cfg.split(&format!("\n  {RELEASE_ALL} (multi\n")).nth(1).expect("the virtual key");
+            let vk = vk.split("\n)").next().unwrap();
+            assert_eq!(words(vk, "(release-key "), keys, "{opt:?}");
+            assert_eq!(words(vk, "(release-layer "), words(&cfg, "(layer-while-held "), "{opt:?}");
+            assert_eq!(vk.matches('(').count(), keys.len() + 2, "only releases: {vk}");
         }
     }
 }

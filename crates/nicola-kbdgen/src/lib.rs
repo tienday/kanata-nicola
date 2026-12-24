@@ -81,6 +81,14 @@ const MODIFIERS: &[&str] = &["lctl", "rctl", "lalt", "ralt", "lmet", "rmet", "ls
 /// Always in `defsrc`, so that it can be made Ctrl-equivalent in the environment section alone.
 const CAPS: &str = "caps";
 
+/// The layers of the thumb faces (left, right), active while the thumb key is held.
+const THUMB_LAYERS: [&str; 2] = ["nicola-lthumb", "nicola-rthumb"];
+
+/// Virtual key that releases every key of `defsrc` and the thumb layers, for when kanata missed the release of a
+/// key and goes on taking it as held (for example, a key released on the Windows lock screen). Programs press it
+/// over TCP (`ActOnFakeKey`) by this name (nicola-imesync on Windows).
+pub const RELEASE_ALL: &str = "nicola-release-all";
+
 /// File name of the environment section when the output is split. The code and the generated files take the
 /// name from here; a test checks the few places of the docs that name it.
 pub const ENV_FILE: &str = "user-custom.kbd";
@@ -398,7 +406,7 @@ impl<'a> Generator<'a> {
 ;;
 ;; 構成:
 ;;   1. 環境固有設定      対象にするキーボード、Ctrl として扱うキー
-;;   2. 扱うキー          defsrc、修飾キーの条件
+;;   2. 扱うキー          defsrc、修飾キーの条件、すべて離す仮想キー
 ;;   3. 配列              レイヤ（キー → 文字）
 ;;   4. 親指キー          親指の面の切り替え、親指の単独打鍵
 ;;   5. NICOLA の ON/OFF  基本レイヤ（base・nicola）の切り替え
@@ -454,20 +462,15 @@ impl<'a> Generator<'a> {
         )
     }
 
-    /// Section 2, the keys handled: `defsrc` (the character keys by row, then the thumb and toggle keys,
-    /// then the modifiers), and the modifier condition.
-    fn keys_handled(&self) -> String {
-        let char_rows = self
+    /// The keys of `defsrc`, by line: the character keys by row, then the thumb and toggle keys, then the
+    /// modifiers. Each key once (a thumb key can also be the toggle key, a key treated as Ctrl can be a modifier).
+    fn defsrc_rows(&self) -> Vec<Vec<&'static str>> {
+        let mut rows: Vec<Vec<&'static str>> = self
             .keys
             .chunk_by(|(_, a), (_, b)| a.pos.chars().next() == b.pos.chars().next())
-            .map(|row| {
-                let names: Vec<&str> = row.iter().map(|(n, _)| *n).collect();
-                format!("  {}", names.join(" "))
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        // Each key once (a thumb key can also be the toggle key, a key treated as Ctrl can be a modifier).
-        let mut seen: Vec<&str> = self.keys.iter().map(|(n, _)| *n).collect();
+            .map(|row| row.iter().map(|(n, _)| *n).collect())
+            .collect();
+        let mut seen = rows.concat();
         let mut once = |keys: Vec<&'static str>| {
             let mut row = Vec::new();
             for k in keys {
@@ -476,25 +479,47 @@ impl<'a> Generator<'a> {
                     row.push(k);
                 }
             }
-            row.join(" ")
+            row
         };
-        let thumbs_and_toggle = once(self.thumbs.into_iter().chain(self.toggle).collect());
-        let modifier_keys =
-            once(MODIFIERS.iter().copied().chain([CAPS]).chain(self.keys_as_ctrl.iter().copied()).collect());
+        rows.push(once(self.thumbs.into_iter().chain(self.toggle).collect()));
+        rows.push(once(MODIFIERS.iter().copied().chain([CAPS]).chain(self.keys_as_ctrl.iter().copied()).collect()));
+        rows
+    }
+
+    /// Section 2, the keys handled: `defsrc`, the modifier condition, and the virtual key that releases them all
+    /// ([`RELEASE_ALL`]).
+    fn keys_handled(&self) -> String {
+        let rows = self.defsrc_rows();
+        let lines = |indent: &str, cell: fn(&str) -> String| {
+            rows.iter()
+                .map(|row| format!("{indent}{}", row.iter().map(|k| cell(k)).collect::<Vec<_>>().join(" ")))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let defsrc = lines("  ", |k| k.to_string());
+        let release_keys = lines("    ", |k| format!("(release-key {k})"));
+        let release_layers = THUMB_LAYERS.map(|l| format!("(release-layer {l})")).join(" ");
         let modifiers = MODIFIERS.iter().map(|k| format!("(input real {k})")).collect::<Vec<_>>().join(" ");
         format!(
             "\
 ;; ==== 2. 扱うキー ====
 ;; defsrc に無いキー（Enter・BackSpace 等）は、そのまま出力される。
 (defsrc
-{char_rows}
-  {thumbs_and_toggle}
-  {modifier_keys}
+{defsrc}
 )
 
 (defvar
   ;; 修飾キー（Shift を含む）。押している間は、文字キー・親指キーをそのまま出力する。
   modifiers ({modifiers} $keys-as-ctrl)
+)
+
+;; kanata が押したままと扱っているキー（defsrc のキー）と親指の面を、すべて離す仮想キー。
+;; kanata がキーを離したことを受け取れなかったとき（例: Windows のロック画面で離したキー）に使う。
+;; 名前は変更しない（kanata-nicola が TCP で呼び出す固有の名前のため）。
+(defvirtualkeys
+  {RELEASE_ALL} (multi
+    {release_layers}
+{release_keys})
 )
 
 "
@@ -525,11 +550,12 @@ impl<'a> Generator<'a> {
         let (base, nicola) = (self.base_layer(), self.nicola_layer());
         let (first, second) = if self.opt.start_enabled { (nicola, base) } else { (base, nicola) };
         let [l, r] = self.thumbs;
+        let [l_layer, r_layer] = THUMB_LAYERS;
         let layers = [
             first,
             second,
-            self.thumb_layer("l", "左", l, |k| &k.faces.lthumb),
-            self.thumb_layer("r", "右", r, |k| &k.faces.rthumb),
+            self.thumb_layer(l_layer, "左", l, |k| &k.faces.lthumb),
+            self.thumb_layer(r_layer, "右", r, |k| &k.faces.rthumb),
         ]
         .join("\n");
         format!(
@@ -602,16 +628,16 @@ impl<'a> Generator<'a> {
         )
     }
 
-    /// The layer of a thumb key (`side` is `l` or `r`): its faces.
-    fn thumb_layer(&self, side: &str, label: &str, th: &str, face: impl Fn(&KeyDef) -> &Option<String>) -> String {
+    /// The layer of a thumb key (one of [`THUMB_LAYERS`]): its faces.
+    fn thumb_layer(&self, layer: &str, label: &str, th: &str, face: impl Fn(&KeyDef) -> &Option<String>) -> String {
         let rows = self.rows(|n, k| match self.resolve(k, face(k)) {
             Some(sym) => format!("(t! shifted {n} {})", name(sym)),
             None => format!("(t! shifted-raw {n})"),
         });
         format!(
             "\
-;; nicola-{side}thumb: {label}の親指キー（{th}）を押している間。{label}親指の面（記述していないキーは nicola のまま）。
-(deflayermap (nicola-{side}thumb)
+;; {layer}: {label}の親指キー（{th}）を押している間。{label}親指の面（記述していないキーは nicola のまま）。
+(deflayermap ({layer})
 {rows}
 )
 "
@@ -639,6 +665,7 @@ impl<'a> Generator<'a> {
     /// thumb keys.
     fn thumb_keys(&self) -> String {
         let [l, r] = self.thumbs;
+        let [l_layer, r_layer] = THUMB_LAYERS;
         // A modifier pressed after the thumb key must not apply to the deferred tap: a plain keyboard would have
         // sent the key on press, before the modifier (Shift+Muhenkan or Ctrl+Muhenkan can switch the IME).
         format!(
@@ -654,10 +681,10 @@ impl<'a> Generator<'a> {
 (defalias
   lthumb (switch
     $modifiers {l} break
-    () (multi (on-press release-vkey lthumb-used) (layer-while-held nicola-lthumb) (on-release tap-vkey lthumb-tap)) break)
+    () (multi (on-press release-vkey lthumb-used) (layer-while-held {l_layer}) (on-release tap-vkey lthumb-tap)) break)
   rthumb (switch
     $modifiers {r} break
-    () (multi (on-press release-vkey rthumb-used) (layer-while-held nicola-rthumb) (on-release tap-vkey rthumb-tap)) break)
+    () (multi (on-press release-vkey rthumb-used) (layer-while-held {r_layer}) (on-release tap-vkey rthumb-tap)) break)
 )
 
 "

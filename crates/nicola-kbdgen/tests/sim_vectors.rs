@@ -14,7 +14,7 @@ use kanata_state_machine::oskbd::{KeyEvent, KeyValue};
 use kanata_state_machine::str_to_oscode;
 use nicola_kbdgen::decode::{canonical, Decoder};
 use nicola_kbdgen::encoder::{romaji, typed_keys};
-use nicola_kbdgen::{generate, kanata_key, Encoder, Options};
+use nicola_kbdgen::{generate, kanata_key, Encoder, Options, RELEASE_ALL};
 use nicola_layout::{keycodes, LayoutDef, NICOLA_J};
 use nicola_testcases::{compare_within, load, parse_expect, KANATA_PREFIX_CASES};
 
@@ -472,6 +472,36 @@ fn space_as_a_thumb_key() {
 
 fn space_thumb_options() -> Options {
     Options { thumb_left: "KEY_SPACE".into(), ..resident_options() }
+}
+
+/// Keys whose release kanata never saw (released on another desktop on Windows: Win+L, Ctrl+Alt+Del): the
+/// virtual key that nicola-imesync taps when the input is back releases them, the modifiers and the thumb
+/// layer with them, so the next keys give NICOLA's characters again. A thumb key released so sends no solo tap.
+#[test]
+fn release_all_frees_the_keys_left_held() {
+    let layout = LayoutDef::parse(NICOLA_J).unwrap();
+    let vk = format!("vk:{RELEASE_ALL}");
+    for opt in [nicola_on(), resident_options()] {
+        let cfg = generate(&layout, &opt).unwrap();
+        let cases: &[(&str, &[&str])] = &[
+            // Win+L: A while Win is taken as held passes through; after the virtual key, it gives う.
+            ("d:LEFTMETA@0 d:L@20 d:A@150 u:A@180", &["LGui", "L", "A"]),
+            (&format!("d:LEFTMETA@0 d:L@20 {vk}@100 d:A@150 u:A@180"), &["LGui", "L", "U"]),
+            // The right thumb key: K gives き of the solo face, not の of the right thumb's, and Henkan is not sent.
+            (&format!("d:HENKAN@0 {vk}@100 d:K@150 u:K@180"), &["K", "I"]),
+            // Ctrl+Alt+Del: Ctrl and Alt (kanata sees Del, out of defsrc, released).
+            (&format!("d:LEFTCTRL@0 d:LEFTALT@20 {vk}@300 d:A@350 u:A@380"), &["LCtrl", "LAlt", "U"]),
+            // Nothing held: nothing happens.
+            (&format!("{vk}@0"), &[]),
+        ];
+        for (input, want) in cases {
+            let raw = simulate_raw(&cfg, input);
+            assert_eq!(pressed(&raw), *want, "{opt:?}: {input}");
+            if input.contains(&vk) {
+                assert_eq!(stuck_keys(&raw), Vec::<String>::new(), "{opt:?}: {input}");
+            }
+        }
+    }
 }
 
 /// Random typing with modifiers, CapsLock, Enter and Hankaku/Zenkaku mixed in leaves no output key
