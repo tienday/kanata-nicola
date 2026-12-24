@@ -11,6 +11,7 @@
 //! starts, though: for about a second after it starts taking connections, it drops what would wake it, and a layer
 //! sent is reported only at the next key. If that key is the toggle key, kanata is back on the layer that it
 //! reported last and reports nothing, so a layer that kanata does not report is sent again ([`Kanata::confirm`]).
+//! The layer that kanata reported last is not reported when sent, and is not waited for.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -33,7 +34,7 @@ const RESEND: Duration = Duration::from_millis(500);
 
 /// How long to send a layer again that kanata does not report, before it is taken as kanata's layer anyway: longer
 /// than kanata takes to start. kanata also does not report a layer sent while a thumb key holds another one on top
-/// of it (until the key is released), nor the one that it is on already.
+/// of it (until the key is released).
 const GIVE_UP: Duration = Duration::from_secs(10);
 
 /// Connection to the kanata TCP server.
@@ -62,6 +63,8 @@ struct KanataConn {
 struct Known {
     /// The last one sent or reported by kanata.
     layer: Option<String>,
+    /// The last one reported by kanata (the report of the connection too).
+    reported: Option<String>,
     /// The layer sent that kanata has not reported yet. Meanwhile, kanata's reports of the other base layer are
     /// older than it (the one of the connection, or one on the way) and not taken.
     unconfirmed: Option<String>,
@@ -108,23 +111,21 @@ impl Kanata {
     /// Sends `layer` on the current connection.
     pub fn send(&mut self, layer: &str) -> Res<()> {
         let Some(conn) = self.conn.as_mut() else { return Err("not connected to kanata".into()) };
+        // Before it is written: kanata reports it within a few ms, maybe before this thread goes on.
+        conn.known.lock().unwrap().sent(layer);
+        let now = Instant::now();
+        conn.sent_at = (now, now);
         if let Err(e) = conn.change_layer(layer) {
             self.conn = None;
             return Err(e.into());
         }
-        let now = Instant::now();
-        conn.sent_at = (now, now);
-        let mut known = conn.known.lock().unwrap();
-        known.layer = Some(layer.to_string());
-        known.unconfirmed = Some(layer.to_string());
-        drop(known);
         self.sent = Some(layer.to_string());
         Ok(())
     }
 
     /// Sends the layer sent last again, every [`RESEND`], while kanata does not report it (kanata starts: see the
-    /// top of this file). After [`GIVE_UP`], it is taken as kanata's layer (one line in the log). Called at each
-    /// read on Windows, where the toggle key stays.
+    /// top of this file). After [`GIVE_UP`], it is taken as kanata's layer (one line in the log). Called on Windows,
+    /// where the toggle key stays, at each read that sends nothing.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn confirm(&mut self, now: Instant) -> Res<()> {
         let Some(conn) = self.conn.as_mut() else { return Ok(()) };
@@ -186,8 +187,16 @@ impl KanataConn {
 }
 
 impl Known {
+    /// `layer` is sent to kanata. kanata reports it, unless it is the one that kanata reported last: kanata is on it
+    /// already then (kanata reports a change from that one only).
+    fn sent(&mut self, layer: &str) {
+        self.layer = Some(layer.to_string());
+        self.unconfirmed = (self.reported.as_deref() != Some(layer)).then(|| layer.to_string());
+    }
+
     /// kanata reported that it is on the base layer `name`.
     fn reported(&mut self, name: &str) {
+        self.reported = Some(name.to_string());
         match self.unconfirmed.as_deref() {
             Some(sent) if sent != name => {}
             _ => {
@@ -418,6 +427,41 @@ mod tests {
         drop(fake);
         wait_for("closed connection not noticed", || kanata.lost());
         assert_eq!(known(&kanata), (Some("nicola".into()), Some("nicola".into())));
+    }
+
+    /// The layer that kanata reported last is not reported again when sent (kanata is on it already): it is not
+    /// waited for, and the toggle key after it is taken.
+    #[test]
+    fn layer_that_kanata_reported_last_is_not_waited_for() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut kanata = Kanata::new(listener.local_addr().unwrap().port(), ["nicola", "base"]);
+        kanata.connect().unwrap();
+        let mut fake = FakeKanata::accept(&listener, "base", false);
+        wait_for("the layer of the connection not taken", || kanata.layer().as_deref() == Some("base"));
+        kanata.send("base").unwrap();
+        assert_eq!(known(&kanata), (Some("base".into()), None));
+        let t = sent_at(&kanata);
+        assert_eq!(fake.take(), "base");
+        fake.toggle("nicola");
+        wait_for("the toggle key not reported", || kanata.layer().as_deref() == Some("nicola"));
+        kanata.confirm(t + RESEND).unwrap();
+        kanata.send("nicola").unwrap();
+        assert_eq!(fake.take(), "nicola", "base was not sent again");
+    }
+
+    /// The first layer sent on a connection, before kanata's report of the connection, can be the one that kanata
+    /// is on: that report ends the wait.
+    #[test]
+    fn report_of_the_connection_can_be_the_layer_sent() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut kanata = Kanata::new(listener.local_addr().unwrap().port(), ["nicola", "base"]);
+        kanata.connect().unwrap();
+        kanata.send("base").unwrap();
+        let mut fake = FakeKanata::accept(&listener, "base", false);
+        assert_eq!(fake.take(), "base");
+        wait_for("the report of the connection not taken", || known(&kanata).1.is_none());
+        fake.toggle("nicola");
+        wait_for("the toggle key not reported", || kanata.layer().as_deref() == Some("nicola"));
     }
 
     /// While kanata starts, it does not report a layer sent: the layer is sent again until kanata reports it, so

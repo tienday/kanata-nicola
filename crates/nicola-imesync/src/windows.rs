@@ -114,11 +114,11 @@ pub fn run(o: &crate::Opts) -> Res<()> {
     let mut last: Option<(Ime, Option<String>)> = None;
     let mut cause = "start";
     loop {
-        let (ime, focus) = read_ime();
+        let (ime, foreground) = read_ime();
         let want = ime.wants_nicola().map(|on| if on { o.on_layer.as_str() } else { o.off_layer.as_str() });
         // The process of the foreground window, only with --dry-run: in the log of the one in use, it would record
         // which applications the user used, and when.
-        let state = (ime, o.dry_run.then(|| names.of(focus.pid)));
+        let state = (ime, o.dry_run.then(|| names.of(foreground.pid)));
         if last.as_ref() != Some(&state) {
             let process = state.1.as_ref().map(|name| format!("{name}: ")).unwrap_or_default();
             log!("{process}{ime} -> {}  (by {cause})", want.unwrap_or("keeping the layer"));
@@ -135,7 +135,7 @@ pub fn run(o: &crate::Opts) -> Res<()> {
                 }
             }
             if kanata.connected() {
-                if let Err(e) = follow_ime(&mut kanata, &mut follow, want, focus.window) {
+                if let Err(e) = follow_ime(&mut kanata, &mut follow, want, foreground.window) {
                     conn_log.failed(&*e);
                 }
             }
@@ -144,18 +144,18 @@ pub fn run(o: &crate::Opts) -> Res<()> {
     }
 }
 
-/// Sends kanata `want`, the layer of the IME state of `window`, when [`Follow`] says so; sends a layer again that
-/// kanata did not report ([`Kanata::confirm`]).
+/// Sends kanata `want`, the layer of the IME state read in the foreground window `window`, when [`Follow`] says so;
+/// otherwise sends a layer again that kanata did not report ([`Kanata::confirm`]). A layer sent takes the place of
+/// that one.
 fn follow_ime<'a>(kanata: &mut Kanata, follow: &mut Follow<'a>, want: Option<&'a str>, window: usize) -> Res<()> {
     let now = Instant::now();
-    kanata.confirm(now)?;
     let Some(want) = want else {
         follow.unknown(window);
-        return Ok(());
+        return kanata.confirm(now);
     };
     let layer = kanata.layer();
     match follow.decide(want, window, layer.as_deref(), now) {
-        None => Ok(()),
+        None => kanata.confirm(now),
         Some(why) => {
             if why == Send::Correct {
                 log!(
@@ -168,34 +168,36 @@ fn follow_ime<'a>(kanata: &mut Kanata, follow: &mut Follow<'a>, want: Option<&'a
     }
 }
 
-/// The window whose IME state is read.
-struct Focus {
-    /// The focused window (its handle, as a number that tells windows apart; 0 if there is none).
+/// The foreground window, in which the IME state of the focused window is read.
+struct Foreground {
+    /// Its handle, as a number that tells windows apart (0 if there is none). Not that of the focused window: a move
+    /// of the focus inside the foreground window is not another window for [`Follow`], since the IME may be still
+    /// following the toggle key then.
     window: usize,
-    /// The process of the foreground window (0 if there is none).
+    /// Its process (0 if there is none).
     pid: u32,
 }
 
 /// Reads the IME state of the focused window.
-fn read_ime() -> (Ime, Focus) {
+fn read_ime() -> (Ime, Foreground) {
     // SAFETY: the calls fill only what is given to them here. A window may close meanwhile; the calls then fail.
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.is_null() {
-            return (Ime::Unreadable(Why::NoForeground), Focus { window: 0, pid: 0 });
+            return (Ime::Unreadable(Why::NoForeground), Foreground { window: 0, pid: 0 });
         }
         let mut pid = 0;
         let thread = GetWindowThreadProcessId(foreground, &mut pid);
+        let read_in = Foreground { window: foreground as usize, pid };
         let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
         let focus = if GetGUIThreadInfo(thread, &mut info) != 0 && !info.hwndFocus.is_null() {
             info.hwndFocus
         } else {
             foreground
         };
-        let focused = Focus { window: focus as usize, pid };
         let ime_window = ImmGetDefaultIMEWnd(focus);
         if ime_window.is_null() {
-            return (Ime::Unreadable(Why::NoIme), focused);
+            return (Ime::Unreadable(Why::NoIme), read_in);
         }
         let ime = match ask(ime_window, IMC_GETOPENSTATUS) {
             Err(why) => Ime::Unreadable(why),
@@ -206,7 +208,7 @@ fn read_ime() -> (Ime, Focus) {
                 Err(why) => Ime::Unreadable(why),
             },
         };
-        (ime, focused)
+        (ime, read_in)
     }
 }
 
@@ -422,7 +424,7 @@ mod tests {
     /// The calls work (whatever the foreground window is: the state cannot be known here).
     #[test]
     fn reads_the_ime_state_of_the_foreground_window() {
-        let (ime, focus) = read_ime();
-        eprintln!("{ime} (window {:#x}, pid {})", focus.window, focus.pid);
+        let (ime, foreground) = read_ime();
+        eprintln!("{ime} (foreground window {:#x}, pid {})", foreground.window, foreground.pid);
     }
 }

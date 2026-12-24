@@ -78,7 +78,7 @@ pub const GRACE: Duration = Duration::from_millis(500);
 /// Why kanata is sent the layer of the IME.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Send {
-    /// The IME state or the focused window changed, or kanata's layer is not known (a new connection, before
+    /// The IME state or the foreground window changed, or kanata's layer is not known (a new connection, before
     /// kanata reports its layer).
     Follow,
     /// kanata switched to another layer itself, and the IME did not follow within [`GRACE`].
@@ -92,15 +92,17 @@ pub enum Send {
 pub struct Follow<'a> {
     /// The layer of the IME state read last.
     last: Option<&'a str>,
-    /// The focused window read last (also when its IME state could not be read): the IME state is that of a window.
+    /// The foreground window read last (also when its IME state could not be read): the IME state is that of a
+    /// window in it. A move of the focus inside it does not count, since the IME may be still following the toggle
+    /// key then.
     window: usize,
     /// Since when kanata has been on another layer, while the IME state did not change.
     differs_since: Option<Instant>,
 }
 
 impl<'a> Follow<'a> {
-    /// Whether to send kanata `want`, the layer of the IME state of `window` (the focused window, as a number that
-    /// tells windows apart) read at `now`; `kanata` is kanata's layer as far as known
+    /// Whether to send kanata `want`, the layer of the IME state read in `window` (the foreground window, as a number
+    /// that tells windows apart) at `now`; `kanata` is kanata's layer as far as known
     /// ([`crate::kanata::Kanata::layer`]).
     pub fn decide(&mut self, want: &'a str, window: usize, kanata: Option<&str>, now: Instant) -> Option<Send> {
         let changed = self.last != Some(want) || self.window != window;
@@ -122,7 +124,7 @@ impl<'a> Follow<'a> {
         Some(Send::Correct)
     }
 
-    /// The IME state of `window` could not be read: kanata's layer is left as it is, and the wait for the IME to
+    /// The IME state in `window` could not be read: kanata's layer is left as it is, and the wait for the IME to
     /// follow starts again when it can be read.
     pub fn unknown(&mut self, window: usize) {
         self.window = window;
@@ -156,7 +158,7 @@ mod tests {
         assert_eq!(Ime::Unreadable(Why::Error(87)).to_string(), "ime=unreadable (error 87)");
     }
 
-    /// Focused windows.
+    /// Foreground windows.
     const A: usize = 0x1001;
     const B: usize = 0x1002;
 
