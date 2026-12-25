@@ -9,13 +9,11 @@ mod repository;
 
 use std::fs;
 
+use common::{LAG_TOLERANT, PRACTICAL};
 use nicola_kbdgen::encoder::{romaji, UNSENDABLE};
 use nicola_kbdgen::{generate, generate_parts, Encoder, Options, ENV_FILE, RELEASE_ALL};
 use nicola_layout::{LayoutDef, NICOLA_J};
 use repository::{documents, repo};
-
-const PRACTICAL: &str = include_str!("../../../layouts/overlays/practical.toml");
-const LAG_TOLERANT: &str = include_str!("../../../layouts/overlays/lag-tolerant.toml");
 
 fn symbols() -> Vec<String> {
     let layout = LayoutDef::parse(NICOLA_J).unwrap();
@@ -69,36 +67,27 @@ fn generated_configs_parse_in_kanata() {
 }
 
 /// In every combination, the virtual key that nicola-imesync taps on Windows when the input is back on its desktop
-/// releases each key of `defsrc` and each layer that a thumb key holds, and nothing else.
+/// releases each key of `defsrc` and each layer that a thumb key holds, marks the press of each thumb key as used
+/// (the mark that a thumb key clears when pressed, so that its release sends no solo tap), and does nothing else.
+/// What it does to kanata's state: `release_all_leaves_nothing_of_a_key_held` (sim_vectors.rs).
 #[test]
-fn release_all_releases_every_key_and_thumb_layer() {
-    let mut overlaid = LayoutDef::parse(NICOLA_J).unwrap();
-    overlaid.apply_overlay(PRACTICAL).unwrap();
-    overlaid.apply_overlay(LAG_TOLERANT).unwrap();
-    let d = Options::default;
-    let opts = [
-        d(),
-        Options { toggle_key: None, keys_as_ctrl: vec!["KEY_CAPSLOCK".into(), "KEY_GRAVE".into()], ..d() },
-        Options { thumb_left: "KEY_SPACE".into(), ..d() },
-        Options { encoder: Encoder::Unicode, start_enabled: true, ..d() },
-    ];
+fn release_all_releases_every_key_and_thumb_key() {
     let words = |s: &str, prefix: &str| -> Vec<String> {
         let mut v: Vec<String> = s.split(prefix).skip(1).map(|w| w.split(')').next().unwrap().to_string()).collect();
         v.sort();
         v
     };
-    for layout in [LayoutDef::parse(NICOLA_J).unwrap(), overlaid] {
-        for opt in &opts {
-            let cfg = generate(&layout, opt).unwrap();
-            let defsrc = cfg.split("\n(defsrc\n").nth(1).unwrap().split("\n)").next().unwrap();
-            let mut keys: Vec<String> = defsrc.split_whitespace().map(String::from).collect();
-            keys.sort();
-            let vk = cfg.split(&format!("\n  {RELEASE_ALL} (multi\n")).nth(1).expect("the virtual key");
-            let vk = vk.split("\n)").next().unwrap();
-            assert_eq!(words(vk, "(release-key "), keys, "{opt:?}");
-            assert_eq!(words(vk, "(release-layer "), words(&cfg, "(layer-while-held "), "{opt:?}");
-            assert_eq!(vk.matches('(').count(), keys.len() + 2, "only releases: {vk}");
-        }
+    for (what, cfg) in common::combinations() {
+        let mut keys = common::defsrc_keys(&cfg);
+        keys.sort();
+        let vk = cfg.split(&format!("\n  {RELEASE_ALL} (multi\n")).nth(1).expect("the virtual key");
+        let vk = vk.split("\n)").next().unwrap();
+        let layers = words(&cfg, "(layer-while-held ");
+        let marks = words(&cfg, "(on-press release-vkey ");
+        assert_eq!(words(vk, "(release-key "), keys, "{what}");
+        assert_eq!(words(vk, "(release-layer "), layers, "{what}");
+        assert_eq!(words(vk, "(on-press press-vkey "), marks, "{what}");
+        assert_eq!(vk.matches('(').count(), keys.len() + layers.len() + marks.len(), "only these: {vk}");
     }
 }
 

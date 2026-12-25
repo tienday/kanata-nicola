@@ -84,9 +84,14 @@ const CAPS: &str = "caps";
 /// The layers of the thumb faces (left, right), active while the thumb key is held.
 const THUMB_LAYERS: [&str; 2] = ["nicola-lthumb", "nicola-rthumb"];
 
-/// Virtual key that releases every key of `defsrc` and the thumb layers, for when kanata missed the release of a
-/// key and goes on taking it as held (for example, a key released on the Windows lock screen). Programs press it
-/// over TCP (`ActOnFakeKey`) by this name (nicola-imesync on Windows).
+/// The virtual keys that mark the press of a thumb key (left, right) as used, so that its release sends no solo tap:
+/// a thumb key releases its own when pressed, and a character of a thumb face presses both ([`cancel_thumb_taps`]).
+const THUMB_USED: [&str; 2] = ["lthumb-used", "rthumb-used"];
+
+/// Virtual key that puts back the state of no key held, for when kanata missed the release of a key and goes on
+/// taking it as held (for example, a key released on the Windows lock screen): it releases every key of `defsrc` and
+/// the thumb layers, and cancels the solo taps. Programs press it over TCP (`ActOnFakeKey`) by this name
+/// (nicola-imesync on Windows).
 pub const RELEASE_ALL: &str = "nicola-release-all";
 
 /// File name of the environment section when the output is split. The code and the generated files take the
@@ -143,6 +148,11 @@ pub fn kanata_key(evdev: &str) -> Option<&'static str> {
             return SIMPLE.iter().find(|s| **s == lower).copied();
         }
     })
+}
+
+/// Marks the presses of both thumb keys as used: a thumb key held sends no solo tap at its release (section 4).
+fn cancel_thumb_taps() -> String {
+    THUMB_USED.map(|v| format!("(on-press press-vkey {v})")).join(" ")
 }
 
 /// Human-readable name of a thumb or toggle key, for the comments of the generated file.
@@ -406,9 +416,9 @@ impl<'a> Generator<'a> {
 ;;
 ;; 構成:
 ;;   1. 環境固有設定      対象にするキーボード、Ctrl として扱うキー
-;;   2. 扱うキー          defsrc、修飾キーの条件、すべて離す仮想キー
+;;   2. 扱うキー          defsrc、修飾キーの条件
 ;;   3. 配列              レイヤ（キー → 文字）
-;;   4. 親指キー          親指の面の切り替え、親指の単独打鍵
+;;   4. 親指キー          親指の面の切り替え、親指の単独打鍵、すべて離す仮想キー
 ;;   5. NICOLA の ON/OFF  基本レイヤ（base・nicola）の切り替え
 ;;   6. 文字の送出        {sending}
 {extra}
@@ -486,19 +496,18 @@ impl<'a> Generator<'a> {
         rows
     }
 
-    /// Section 2, the keys handled: `defsrc`, the modifier condition, and the virtual key that releases them all
-    /// ([`RELEASE_ALL`]).
+    /// The keys of `defsrc` as `cell` writes each, one line per row of [`defsrc_rows`](Self::defsrc_rows).
+    fn defsrc_lines(&self, indent: &str, cell: impl Fn(&str) -> String) -> String {
+        self.defsrc_rows()
+            .iter()
+            .map(|row| format!("{indent}{}", row.iter().map(|k| cell(k)).collect::<Vec<_>>().join(" ")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Section 2, the keys handled: `defsrc`, and the modifier condition.
     fn keys_handled(&self) -> String {
-        let rows = self.defsrc_rows();
-        let lines = |indent: &str, cell: fn(&str) -> String| {
-            rows.iter()
-                .map(|row| format!("{indent}{}", row.iter().map(|k| cell(k)).collect::<Vec<_>>().join(" ")))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let defsrc = lines("  ", |k| k.to_string());
-        let release_keys = lines("    ", |k| format!("(release-key {k})"));
-        let release_layers = THUMB_LAYERS.map(|l| format!("(release-layer {l})")).join(" ");
+        let defsrc = self.defsrc_lines("  ", |k| k.to_string());
         let modifiers = MODIFIERS.iter().map(|k| format!("(input real {k})")).collect::<Vec<_>>().join(" ");
         format!(
             "\
@@ -511,15 +520,6 @@ impl<'a> Generator<'a> {
 (defvar
   ;; 修飾キー（Shift を含む）。押している間は、文字キー・親指キーをそのまま出力する。
   modifiers ({modifiers} $keys-as-ctrl)
-)
-
-;; kanata が押したままと扱っているキー（defsrc のキー）と親指の面を、すべて離す仮想キー。
-;; kanata がキーを離したことを受け取れなかったとき（例: Windows のロック画面で離したキー）に使う。
-;; 名前は変更しない（kanata-nicola が TCP で呼び出す固有の名前のため）。
-(defvirtualkeys
-  {RELEASE_ALL} (multi
-    {release_layers}
-{release_keys})
 )
 
 "
@@ -536,16 +536,19 @@ impl<'a> Generator<'a> {
             .keys
             .iter()
             .any(|(_, k)| [&k.faces.lthumb, &k.faces.rthumb].into_iter().any(|f| self.resolve(k, f).is_none()));
+        let cancel = cancel_thumb_taps();
         let (raw_note, raw_template) = if raw_thumb_face {
             (
                 ";;   shifted-raw  送出できる文字の無い親指の面。キーをそのまま出力し、親指の単独打鍵を取り消す\n",
-                "\
+                format!(
+                    "\
 (deftemplate shifted-raw (key)
-  (multi (on-press press-vkey lthumb-used) (on-press press-vkey rthumb-used) $key))
-",
+  (multi {cancel} $key))
+"
+                ),
             )
         } else {
-            ("", "")
+            ("", String::new())
         };
         let (base, nicola) = (self.base_layer(), self.nicola_layer());
         let (first, second) = if self.opt.start_enabled { (nicola, base) } else { (base, nicola) };
@@ -570,7 +573,7 @@ impl<'a> Generator<'a> {
 (deftemplate unshifted (key char)
   (switch $modifiers $key break () (concat @ $char) break))
 (deftemplate shifted (key char)
-  (multi (on-press press-vkey lthumb-used) (on-press press-vkey rthumb-used)
+  (multi {cancel}
          (switch $modifiers $key break () (concat @ $char) break)))
 {raw_template}
 {layers}
@@ -661,11 +664,15 @@ impl<'a> Generator<'a> {
             .join("\n")
     }
 
-    /// Section 4, the thumb keys: the marks and the solo taps (virtual keys), and the aliases of the
-    /// thumb keys.
+    /// Section 4, the thumb keys: the marks and the solo taps (virtual keys), the aliases of the thumb keys, and
+    /// the virtual key that releases every key ([`RELEASE_ALL`]; it presses the marks, so it comes after them).
     fn thumb_keys(&self) -> String {
         let [l, r] = self.thumbs;
         let [l_layer, r_layer] = THUMB_LAYERS;
+        let [l_used, r_used] = THUMB_USED;
+        let release_layers = THUMB_LAYERS.map(|layer| format!("(release-layer {layer})")).join(" ");
+        let cancel = cancel_thumb_taps();
+        let release_keys = self.defsrc_lines("    ", |k| format!("(release-key {k})"));
         // A modifier pressed after the thumb key must not apply to the deferred tap: a plain keyboard would have
         // sent the key on press, before the modifier (Shift+Muhenkan or Ctrl+Muhenkan can switch the IME).
         format!(
@@ -673,18 +680,28 @@ impl<'a> Generator<'a> {
 ;; ==== 4. 親指キー ====
 ;; 押している間、その親指の面のレイヤを有効にする。文字キーを押さずに離したときは、親指の単独打鍵（{l}・{r}）を送出する。
 (defvirtualkeys
-  lthumb-used XX
-  lthumb-tap (switch ((input virtual lthumb-used)) XX break $modifiers XX break () {l} break)
-  rthumb-used XX
-  rthumb-tap (switch ((input virtual rthumb-used)) XX break $modifiers XX break () {r} break)
+  {l_used} XX
+  lthumb-tap (switch ((input virtual {l_used})) XX break $modifiers XX break () {l} break)
+  {r_used} XX
+  rthumb-tap (switch ((input virtual {r_used})) XX break $modifiers XX break () {r} break)
 )
 (defalias
   lthumb (switch
     $modifiers {l} break
-    () (multi (on-press release-vkey lthumb-used) (layer-while-held {l_layer}) (on-release tap-vkey lthumb-tap)) break)
+    () (multi (on-press release-vkey {l_used}) (layer-while-held {l_layer}) (on-release tap-vkey lthumb-tap)) break)
   rthumb (switch
     $modifiers {r} break
-    () (multi (on-press release-vkey rthumb-used) (layer-while-held {r_layer}) (on-release tap-vkey rthumb-tap)) break)
+    () (multi (on-press release-vkey {r_used}) (layer-while-held {r_layer}) (on-release tap-vkey rthumb-tap)) break)
+)
+
+;; kanata が押したままと扱っているキー（defsrc のキー）と親指の面を、すべて離す仮想キー（親指の単独打鍵も取り消す）。
+;; kanata がキーを離したことを受け取れなかったとき（例: Windows のロック画面で離したキー）に使う。
+;; 名前は変更しない（kanata-nicola が TCP で呼び出す固有の名前のため）。
+(defvirtualkeys
+  {RELEASE_ALL} (multi
+    {release_layers}
+    {cancel}
+{release_keys})
 )
 
 "

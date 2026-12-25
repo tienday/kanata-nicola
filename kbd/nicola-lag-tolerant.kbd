@@ -15,9 +15,9 @@
 ;;
 ;; 構成:
 ;;   1. 環境固有設定      対象にするキーボード、Ctrl として扱うキー
-;;   2. 扱うキー          defsrc、修飾キーの条件、すべて離す仮想キー
+;;   2. 扱うキー          defsrc、修飾キーの条件
 ;;   3. 配列              レイヤ（キー → 文字）
-;;   4. 親指キー          親指の面の切り替え、親指の単独打鍵
+;;   4. 親指キー          親指の面の切り替え、親指の単独打鍵、すべて離す仮想キー
 ;;   5. NICOLA の ON/OFF  基本レイヤ（base・nicola）の切り替え
 ;;   6. 文字の送出        文字 → IME に送出するキー列
 
@@ -39,20 +39,6 @@
 (defvar
   ;; 修飾キー（Shift を含む）。押している間は、文字キー・親指キーをそのまま出力する。
   modifiers ((input real lctl) (input real rctl) (input real lalt) (input real ralt) (input real lmet) (input real rmet) (input real lsft) (input real rsft) $keys-as-ctrl)
-)
-
-;; kanata が押したままと扱っているキー（defsrc のキー）と親指の面を、すべて離す仮想キー。
-;; kanata がキーを離したことを受け取れなかったとき（例: Windows のロック画面で離したキー）に使う。
-;; 名前は変更しない（kanata-nicola が TCP で呼び出す固有の名前のため）。
-(defvirtualkeys
-  nicola-release-all (multi
-    (release-layer nicola-lthumb) (release-layer nicola-rthumb)
-    (release-key 1) (release-key 2) (release-key 3) (release-key 4) (release-key 5) (release-key 6) (release-key 7) (release-key 8) (release-key 9)
-    (release-key q) (release-key w) (release-key e) (release-key r) (release-key t) (release-key y) (release-key u) (release-key i) (release-key o) (release-key p) (release-key [)
-    (release-key a) (release-key s) (release-key d) (release-key f) (release-key g) (release-key h) (release-key j) (release-key k) (release-key l) (release-key scln)
-    (release-key z) (release-key x) (release-key c) (release-key v) (release-key b) (release-key n) (release-key m) (release-key comm) (release-key .) (release-key /)
-    (release-key mhnk) (release-key henk) (release-key grv)
-    (release-key lctl) (release-key rctl) (release-key lalt) (release-key ralt) (release-key lmet) (release-key rmet) (release-key lsft) (release-key rsft) (release-key caps))
 )
 
 ;; ==== 3. 配列 ====
@@ -124,6 +110,21 @@
   rthumb (switch
     $modifiers henk break
     () (multi (on-press release-vkey rthumb-used) (layer-while-held nicola-rthumb) (on-release tap-vkey rthumb-tap)) break)
+)
+
+;; kanata が押したままと扱っているキー（defsrc のキー）と親指の面を、すべて離す仮想キー（親指の単独打鍵も取り消す）。
+;; kanata がキーを離したことを受け取れなかったとき（例: Windows のロック画面で離したキー）に使う。
+;; 名前は変更しない（kanata-nicola が TCP で呼び出す固有の名前のため）。
+(defvirtualkeys
+  nicola-release-all (multi
+    (release-layer nicola-lthumb) (release-layer nicola-rthumb)
+    (on-press press-vkey lthumb-used) (on-press press-vkey rthumb-used)
+    (release-key 1) (release-key 2) (release-key 3) (release-key 4) (release-key 5) (release-key 6) (release-key 7) (release-key 8) (release-key 9)
+    (release-key q) (release-key w) (release-key e) (release-key r) (release-key t) (release-key y) (release-key u) (release-key i) (release-key o) (release-key p) (release-key [)
+    (release-key a) (release-key s) (release-key d) (release-key f) (release-key g) (release-key h) (release-key j) (release-key k) (release-key l) (release-key scln)
+    (release-key z) (release-key x) (release-key c) (release-key v) (release-key b) (release-key n) (release-key m) (release-key comm) (release-key .) (release-key /)
+    (release-key mhnk) (release-key henk) (release-key grv)
+    (release-key lctl) (release-key rctl) (release-key lalt) (release-key ralt) (release-key lmet) (release-key rmet) (release-key lsft) (release-key rsft) (release-key caps))
 )
 
 ;; ==== 5. NICOLA の ON/OFF ====

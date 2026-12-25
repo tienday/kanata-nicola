@@ -3,8 +3,43 @@
 
 use kanata_state_machine::oskbd::{KeyEvent, KeyValue};
 use kanata_state_machine::{handle_fakekey_action, str_to_oscode, FakeKeyAction, Kanata, FAKE_KEY_ROW};
-use nicola_kbdgen::kanata_key;
+use nicola_kbdgen::{generate, kanata_key, Encoder, Options};
+use nicola_layout::{LayoutDef, NICOLA_J};
 use nicola_testcases::{parse_input, Action, Step};
+
+/// The layout overlays of `kbd/nicola-lag-tolerant.kbd`, applied in this order.
+pub const PRACTICAL: &str = include_str!("../../../../layouts/overlays/practical.toml");
+pub const LAG_TOLERANT: &str = include_str!("../../../../layouts/overlays/lag-tolerant.toml");
+
+/// The configurations that the tests of every key go through, with what each is: the standard layout and that of
+/// `kbd/nicola-lag-tolerant.kbd`, each with the defaults, with the options that change the keys of `defsrc` or the
+/// thumb keys (IME sync with keys treated as Ctrl, Space as a thumb key), and with the Unicode output starting with
+/// NICOLA on.
+pub fn combinations() -> Vec<(String, String)> {
+    let mut overlaid = LayoutDef::parse(NICOLA_J).unwrap();
+    overlaid.apply_overlay(PRACTICAL).unwrap();
+    overlaid.apply_overlay(LAG_TOLERANT).unwrap();
+    let d = Options::default;
+    let opts = [
+        d(),
+        Options { toggle_key: None, keys_as_ctrl: vec!["KEY_CAPSLOCK".into(), "KEY_GRAVE".into()], ..d() },
+        Options { thumb_left: "KEY_SPACE".into(), ..d() },
+        Options { encoder: Encoder::Unicode, start_enabled: true, ..d() },
+    ];
+    let mut configs = Vec::new();
+    for (name, layout) in [("standard", LayoutDef::parse(NICOLA_J).unwrap()), ("lag-tolerant", overlaid)] {
+        for opt in &opts {
+            configs.push((format!("{name} {opt:?}"), generate(&layout, opt).unwrap()));
+        }
+    }
+    configs
+}
+
+/// The keys of `defsrc` of a generated configuration (kanata names), in order.
+pub fn defsrc_keys(cfg: &str) -> Vec<String> {
+    let defsrc = cfg.split("\n(defsrc\n").nth(1).expect("defsrc").split("\n)").next().unwrap();
+    defsrc.split_whitespace().map(String::from).collect()
+}
 
 /// A layout overlay that puts symbols on character keys (D11 solo → and rthumb 『, D12 rthumb ←, D01 rthumb …), to
 /// apply after practical and lag-tolerant: the tests cover symbol faces where the standard layout has none.
@@ -35,7 +70,8 @@ pub fn load(cfg: &str) -> Result<(), String> {
 
 /// Raw simulation output (`out:↓K` etc.) with output times. Besides the tokens of the case files, the input can
 /// have what nicola-imesync sends to kanata: `layer:<name>@<t>`, a switch of the base layer (`ChangeLayer`), and
-/// `vk:<name>@<t>`, a tap of a virtual key (`ActOnFakeKey` with `Tap`).
+/// `vk:<name>@<t>`, a tap of a virtual key (`ActOnFakeKey` with `Tap`). A key is named as in the case files (`HENKAN`)
+/// or as in `defsrc` (`henk`).
 pub fn simulate_raw(cfg: &str, input: &str) -> Vec<(String, u64)> {
     let _lock = KANATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut k = Kanata::new_from_str(cfg, Default::default()).expect("cfg parses");
@@ -65,13 +101,15 @@ pub fn simulate_raw(cfg: &str, input: &str) -> Vec<(String, u64)> {
         for step in parse_input(token) {
             tick_to(&mut k, step.t_ms(), &mut now);
             if let Step::Key { action, name, .. } = step {
-                let kn = kanata_key(&name).unwrap_or_else(|| panic!("no kanata name {name}"));
+                // The name of the token comes with "KEY_" (nicola_testcases::key_name).
+                let kn = kanata_key(&name).unwrap_or_else(|| name.strip_prefix("KEY_").unwrap_or(&name));
+                let code = str_to_oscode(kn).unwrap_or_else(|| panic!("no key {name}"));
                 let value = match action {
                     Action::Down => KeyValue::Press,
                     Action::Up => KeyValue::Release,
                     Action::Repeat => KeyValue::Repeat,
                 };
-                k.handle_input_event(&KeyEvent::new(str_to_oscode(kn).unwrap(), value)).unwrap();
+                k.handle_input_event(&KeyEvent::new(code, value)).unwrap();
             }
         }
     }

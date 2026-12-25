@@ -529,7 +529,7 @@ IME 同期を使用する場合は、kanata が 127.0.0.1 の TCP ポートで�
 
 `NICOLA_KANATA_BIN` で別の kanata を指定した場合は、命令の制限は無い（警告が表示される）。IME 同期を使用しない場合は、ポートは開かない（[§12.4](#124-セキュリティ)）。
 
-Windows の IME 同期は、レイヤの切り替えに加えて、押したままと扱われたキーを離す仮想キー `nicola-release-all` を、`ActOnFakeKey` で押させる（[kanata の設定ファイルの設計 §2.6](kanata-kbd-design.md#26-押したままと扱われたキーの解放)）。Windows の kanata には修正を適用しないので、受け付けられる。Linux の IME 同期は、この命令を送信しない。
+Windows の IME 同期は、レイヤの切り替えに加えて、押したままと扱われたキーを離す仮想キー `nicola-release-all` を、`ActOnFakeKey` で押させる（[kanata の設定ファイルの設計 §2.6](kanata-kbd-design.md#26-押したままと扱われたキーを離す)）。Windows の kanata には修正を適用しないので、受け付けられる。Linux の IME 同期は、この命令を送信しない。
 
 ### 10.6 規格の判定に必要な機能
 

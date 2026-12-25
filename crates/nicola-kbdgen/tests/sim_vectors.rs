@@ -476,7 +476,7 @@ fn space_thumb_options() -> Options {
 
 /// Keys whose release kanata never saw (released on another desktop on Windows: Win+L, Ctrl+Alt+Del): the
 /// virtual key that nicola-imesync taps when the input is back releases them, the modifiers and the thumb
-/// layer with them, so the next keys give NICOLA's characters again. A thumb key released so sends no solo tap.
+/// layer with them, so the next keys give NICOLA's characters again.
 #[test]
 fn release_all_frees_the_keys_left_held() {
     let layout = LayoutDef::parse(NICOLA_J).unwrap();
@@ -487,8 +487,9 @@ fn release_all_frees_the_keys_left_held() {
             // Win+L: A while Win is taken as held passes through; after the virtual key, it gives う.
             ("d:LEFTMETA@0 d:L@20 d:A@150 u:A@180", &["LGui", "L", "A"]),
             (&format!("d:LEFTMETA@0 d:L@20 {vk}@100 d:A@150 u:A@180"), &["LGui", "L", "U"]),
-            // The right thumb key: K gives き of the solo face, not の of the right thumb's, and Henkan is not sent.
-            (&format!("d:HENKAN@0 {vk}@100 d:K@150 u:K@180"), &["K", "I"]),
+            // The right thumb key: K gives き of the solo face, not の of the right thumb's, and the release of the
+            // thumb key sends no Henkan (its solo tap).
+            (&format!("d:HENKAN@0 {vk}@100 d:K@150 u:K@180 u:HENKAN@250"), &["K", "I"]),
             // Ctrl+Alt+Del: Ctrl and Alt (kanata sees Del, out of defsrc, released).
             (&format!("d:LEFTCTRL@0 d:LEFTALT@20 {vk}@300 d:A@350 u:A@380"), &["LCtrl", "LAlt", "U"]),
             // Nothing held: nothing happens.
@@ -500,6 +501,53 @@ fn release_all_frees_the_keys_left_held() {
             if input.contains(&vk) {
                 assert_eq!(stuck_keys(&raw), Vec::<String>::new(), "{opt:?}: {input}");
             }
+        }
+    }
+}
+
+/// After the virtual key that releases every key, kanata is as if a key that it took as held had been released,
+/// whichever key of `defsrc` it is, with NICOLA on and off, in every combination: nothing is left of it (an output key,
+/// a modifier condition, a thumb layer, the solo tap at the release of a thumb key). The next press of the key and its
+/// release output nothing, and a character key typed in between gives what it gives after the key was released. That
+/// press is a repeat: kanata on Windows takes it so, as its keyboard hook still has the key as held.
+#[test]
+fn release_all_leaves_nothing_of_a_key_held() {
+    // Each key k in turn, one cycle each, on the base layer set at its start. Held: k pressed at 0, the virtual key at
+    // 100, the next press of k at 200, a character key typed at 250, k released at 300. Released: k pressed at 0 and
+    // released at 100, the character key typed at 250. The output of the press, and of the virtual key or the release,
+    // comes within a few ms; from 200 on, the two have the same output, that of the character key.
+    const CYCLE: u64 = 400;
+    for (what, cfg) in common::combinations() {
+        let keys = common::defsrc_keys(&cfg);
+        let by_key = |raw: &[(String, u64)]| {
+            let mut out = vec![Vec::new(); keys.len()];
+            for (e, t) in raw.iter().filter(|(_, t)| t % CYCLE >= 200) {
+                out[(t / CYCLE) as usize].push(format!("{e} at {}", t % CYCLE));
+            }
+            out
+        };
+        for layer in ["nicola", "base"] {
+            let (mut held, mut released) = (Vec::new(), Vec::new());
+            for (i, k) in (0u64..).zip(&keys) {
+                let t = i * CYCLE;
+                let c = if k == "j" { "f" } else { "j" };
+                let start = format!("layer:{layer}@{t} d:{k}@{t}");
+                let typed = format!("d:{c}@{} u:{c}@{}", t + 250, t + 280);
+                held.push(format!("{start} vk:{RELEASE_ALL}@{} r:{k}@{} {typed} u:{k}@{}", t + 100, t + 200, t + 300));
+                released.push(format!("{start} u:{k}@{} {typed}", t + 100));
+            }
+            let held = simulate_raw(&cfg, &held.join(" "));
+            let released = simulate_raw(&cfg, &released.join(" "));
+            assert_eq!(stuck_keys(&held), Vec::<String>::new(), "{what}, layer {layer}");
+            let (held, released) = (by_key(&held), by_key(&released));
+            let differ: Vec<String> = keys
+                .iter()
+                .zip(held.iter().zip(&released))
+                .filter(|(_, (h, r))| h != r)
+                .map(|(k, (h, r))| format!("{k}: {h:?}, released: {r:?}"))
+                .collect();
+            assert!(differ.is_empty(), "{what}, layer {layer}:\n{}", differ.join("\n"));
+            assert!(released.iter().all(|r| !r.is_empty()), "{what}, layer {layer}: the character key gives nothing");
         }
     }
 }

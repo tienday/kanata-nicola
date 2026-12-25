@@ -128,7 +128,6 @@ kanata -c kbd/nicola.kbd
 - 1 つの `defalias`・`defvirtualkeys` に `t!` を多く並べない。kanata は `t!` を 1 つ展開するたびに、それを含むリスト全体を複製するため、読み込みが遅くなる。
 - `switch` の条件に alias は記述できない（変数は記述できる）。
 - `macro` は送出に使用しない（1 キーずつ順に送出するので、途中に Enter・Ctrl 等が割り込み、送出が崩れる）。
-- レイヤ `base`・`nicola` と、仮想キー `nicola-release-all` の名前は変更しない。IME 同期が、この名前で kanata の TCP ポートへ送信する（[kanata の設定ファイルの設計 §2.5](kanata-kbd-design.md#25-nicola-入力の-onoff)、[§2.6](kanata-kbd-design.md#26-押したままと扱われたキーの解放)）。
 
 ### 2.4 編集した設定ファイルの検査
 
