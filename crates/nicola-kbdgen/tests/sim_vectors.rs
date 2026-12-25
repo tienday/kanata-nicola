@@ -507,7 +507,9 @@ fn release_all_frees_the_keys_left_held() {
 /// whichever key of `defsrc` it is, with NICOLA on and off, in every combination: nothing is left of it (an output key,
 /// a modifier condition, a thumb layer, the solo tap at the release of a thumb key). The next press of the key and its
 /// release output nothing, and a character key typed in between gives what it gives after the key was released. That
-/// press is a repeat: kanata on Windows takes it so, as its keyboard hook still has the key as held.
+/// press is a repeat, as kanata on Windows takes it while its keyboard hook still has the key as held. Once kanata drops
+/// that record itself (after a while with no input), it releases the key after the virtual key, as the release here
+/// does, and the next press is a press.
 #[test]
 fn release_all_leaves_nothing_of_a_key_held() {
     // Each key k in turn, one cycle each, on the base layer set at its start. Held: k pressed at 0, the virtual key at
