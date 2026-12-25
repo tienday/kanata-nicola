@@ -7,18 +7,20 @@ use nicola_kbdgen::{generate, kanata_key, Encoder, Options};
 use nicola_layout::{LayoutDef, NICOLA_J};
 use nicola_testcases::{parse_input, Action, Step};
 
-/// The layout overlays of `kbd/nicola-lag-tolerant.kbd`, applied in this order.
-pub const PRACTICAL: &str = include_str!("../../../../layouts/overlays/practical.toml");
-pub const LAG_TOLERANT: &str = include_str!("../../../../layouts/overlays/lag-tolerant.toml");
+/// The layout of `kbd/nicola-lag-tolerant.kbd`: the standard layout with the overlays practical and lag-tolerant,
+/// applied in this order.
+pub fn lag_tolerant_layout() -> LayoutDef {
+    let mut layout = LayoutDef::parse(NICOLA_J).unwrap();
+    layout.apply_overlay(include_str!("../../../../layouts/overlays/practical.toml")).unwrap();
+    layout.apply_overlay(include_str!("../../../../layouts/overlays/lag-tolerant.toml")).unwrap();
+    layout
+}
 
 /// The configurations that the tests of every key go through, with what each is: the standard layout and that of
 /// `kbd/nicola-lag-tolerant.kbd`, each with the defaults, with the options that change the keys of `defsrc` or the
 /// thumb keys (IME sync with keys treated as Ctrl, Space as a thumb key), and with the Unicode output starting with
 /// NICOLA on.
 pub fn combinations() -> Vec<(String, String)> {
-    let mut overlaid = LayoutDef::parse(NICOLA_J).unwrap();
-    overlaid.apply_overlay(PRACTICAL).unwrap();
-    overlaid.apply_overlay(LAG_TOLERANT).unwrap();
     let d = Options::default;
     let opts = [
         d(),
@@ -27,7 +29,7 @@ pub fn combinations() -> Vec<(String, String)> {
         Options { encoder: Encoder::Unicode, start_enabled: true, ..d() },
     ];
     let mut configs = Vec::new();
-    for (name, layout) in [("standard", LayoutDef::parse(NICOLA_J).unwrap()), ("lag-tolerant", overlaid)] {
+    for (name, layout) in [("standard", LayoutDef::parse(NICOLA_J).unwrap()), ("lag-tolerant", lag_tolerant_layout())] {
         for opt in &opts {
             configs.push((format!("{name} {opt:?}"), generate(&layout, opt).unwrap()));
         }

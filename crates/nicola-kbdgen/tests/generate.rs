@@ -9,7 +9,6 @@ mod repository;
 
 use std::fs;
 
-use common::{LAG_TOLERANT, PRACTICAL};
 use nicola_kbdgen::encoder::{romaji, UNSENDABLE};
 use nicola_kbdgen::{generate, generate_parts, Encoder, Options, ENV_FILE, RELEASE_ALL};
 use nicola_layout::{LayoutDef, NICOLA_J};
@@ -42,9 +41,7 @@ fn parses(cfg: &str, what: &str) {
 
 #[test]
 fn generated_configs_parse_in_kanata() {
-    let mut overlaid = LayoutDef::parse(NICOLA_J).unwrap();
-    overlaid.apply_overlay(PRACTICAL).unwrap();
-    overlaid.apply_overlay(LAG_TOLERANT).unwrap();
+    let mut overlaid = common::lag_tolerant_layout();
     overlaid.apply_overlay(common::SYMBOLS_OVERLAY).unwrap();
     let layouts = [LayoutDef::parse(NICOLA_J).unwrap(), overlaid];
     for layout in &layouts {
@@ -271,9 +268,7 @@ fn split_form_is_the_single_form() {
 #[test]
 fn prebuilt_files_are_up_to_date() {
     let standard = LayoutDef::parse(NICOLA_J).unwrap();
-    let mut lag_tolerant = LayoutDef::parse(NICOLA_J).unwrap();
-    lag_tolerant.apply_overlay(PRACTICAL).unwrap();
-    lag_tolerant.apply_overlay(LAG_TOLERANT).unwrap();
+    let lag_tolerant = common::lag_tolerant_layout();
     let opt = Options::default();
     let a = generate_parts(&standard, &opt).unwrap();
     let b = generate_parts(&lag_tolerant, &opt).unwrap();

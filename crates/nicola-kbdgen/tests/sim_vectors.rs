@@ -251,9 +251,7 @@ fn prefix_mode_cases() {
 /// Thumb-prefix mode with the layout overlays (practical, lag-tolerant, and symbols on character keys).
 #[test]
 fn prefix_mode_with_overlays() {
-    let mut layout = LayoutDef::parse(NICOLA_J).unwrap();
-    layout.apply_overlay(include_str!("../../../layouts/overlays/practical.toml")).unwrap();
-    layout.apply_overlay(include_str!("../../../layouts/overlays/lag-tolerant.toml")).unwrap();
+    let mut layout = common::lag_tolerant_layout();
     layout.apply_overlay(common::SYMBOLS_OVERLAY).unwrap();
     let cfg = generate(&layout, &nicola_on()).unwrap();
     let decoder = Decoder::new(&layout);
