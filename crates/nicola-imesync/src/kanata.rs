@@ -91,16 +91,18 @@ impl Kanata {
         self.conn.is_some() && !self.lost()
     }
 
-    /// Connects unless connected. kanata reports its layer on a new connection ([`layer`](Self::layer)).
-    pub fn connect(&mut self) -> Res<()> {
+    /// Connects unless connected: true when the connection is new. kanata reports its layer on a new connection
+    /// ([`layer`](Self::layer)).
+    pub fn connect(&mut self) -> Res<bool> {
         if self.lost() {
             self.conn = None;
         }
-        if self.conn.is_none() {
-            self.sent = None;
-            self.conn = Some(KanataConn::connect(self.port, &self.base_layers)?);
+        if self.conn.is_some() {
+            return Ok(false);
         }
-        Ok(())
+        self.sent = None;
+        self.conn = Some(KanataConn::connect(self.port, &self.base_layers)?);
+        Ok(true)
     }
 
     /// Makes kanata's layer `layer`. Sends it unless it was already sent on the current connection.
@@ -410,6 +412,23 @@ mod tests {
         assert_eq!(read_line(&conn), r#"{"ChangeLayer":{"new":"nicola"}}"#);
         kanata.sync("base").unwrap();
         assert_eq!(read_line(&conn), r#"{"ChangeLayer":{"new":"base"}}"#);
+    }
+
+    /// A new connection is told from one that is kept, so that only a new one starts the following of kanata again
+    /// (crate::imm::Follow::new_connection), however often connect() is called.
+    #[test]
+    fn connect_tells_a_new_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut kanata = Kanata::new(listener.local_addr().unwrap().port(), ["nicola", "base"]);
+        assert!(kanata.connect().unwrap(), "the first connection");
+        let fake = FakeKanata::accept(&listener, "base", false);
+        assert!(!kanata.connect().unwrap(), "kept");
+        // kanata exits or restarts: the connection closes.
+        drop(fake);
+        wait_for("closed connection not noticed", || kanata.lost());
+        assert!(kanata.connect().unwrap(), "made again");
+        let _fake = FakeKanata::accept(&listener, "base", false);
+        assert!(!kanata.connect().unwrap(), "kept");
     }
 
     /// kanata's layer: the one reported on a new connection, then the one sent or reported last of the two base
