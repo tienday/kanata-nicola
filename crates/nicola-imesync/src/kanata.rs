@@ -122,10 +122,7 @@ impl Kanata {
         conn.known.lock().unwrap().sent(layer);
         let now = Instant::now();
         conn.sent_at = (now, now);
-        if let Err(e) = conn.change_layer(layer) {
-            self.conn = None;
-            return Err(e.into());
-        }
+        self.write(&change_layer(layer))?;
         self.sent = Some(layer.to_string());
         Ok(())
     }
@@ -149,11 +146,7 @@ impl Kanata {
             return Ok(());
         }
         conn.sent_at.1 = now;
-        if let Err(e) = conn.change_layer(&layer) {
-            self.conn = None;
-            return Err(e.into());
-        }
-        Ok(())
+        self.write(&change_layer(&layer))
     }
 
     /// Asks kanata to release every key that it takes as held, and the thumb layers: taps [`RELEASE_ALL`]. Used on
@@ -161,8 +154,14 @@ impl Kanata {
     /// name that its configuration lacks with an error, which the reader passes over, and keeps the connection.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn release_all(&mut self) -> Res<()> {
+        self.write(&format!(r#"{{"ActOnFakeKey":{{"name":"{RELEASE_ALL}","action":"Tap"}}}}"#))
+    }
+
+    /// Writes `command` (a line of JSON) on the current connection, at once. A connection that cannot be written on
+    /// is dropped (kanata exited or restarted), to be made again.
+    fn write(&mut self, command: &str) -> Res<()> {
         let Some(conn) = self.conn.as_mut() else { return Err("not connected to kanata".into()) };
-        if let Err(e) = conn.write_line(&format!(r#"{{"ActOnFakeKey":{{"name":"{RELEASE_ALL}","action":"Tap"}}}}"#)) {
+        if let Err(e) = conn.stream.write_all(format!("{command}\n").as_bytes()) {
             self.conn = None;
             return Err(e.into());
         }
@@ -200,15 +199,11 @@ impl KanataConn {
         let now = Instant::now();
         Ok(Self { stream, closed, known, sent_at: (now, now) })
     }
+}
 
-    fn change_layer(&mut self, layer: &str) -> std::io::Result<()> {
-        self.write_line(&format!(r#"{{"ChangeLayer":{{"new":"{layer}"}}}}"#))
-    }
-
-    /// Writes one command (a line of JSON).
-    fn write_line(&mut self, command: &str) -> std::io::Result<()> {
-        self.stream.write_all(format!("{command}\n").as_bytes())
-    }
+/// The command that makes `layer` kanata's base layer.
+fn change_layer(layer: &str) -> String {
+    format!(r#"{{"ChangeLayer":{{"new":"{layer}"}}}}"#)
 }
 
 impl Known {

@@ -115,9 +115,8 @@ pub fn run(o: &crate::Opts) -> Res<()> {
             o.os.poll.as_millis()
         );
     }
-    // SAFETY: the desktop of this thread is not to be closed.
-    let home = desktop_name(unsafe { GetThreadDesktop(GetCurrentThreadId()) });
-    let mut desktop = DesktopReturn::default();
+    let home = this_desktop();
+    let mut desktop = DesktopReturn::new(input_desktop() == home);
     if home.is_none() || !watch(EVENT_SYSTEM_DESKTOPSWITCH, Some(on_desktop_switch)) {
         log_err!("note: cannot watch the switches of the desktop; after the lock screen, kanata may take keys as held");
     }
@@ -309,13 +308,18 @@ fn wait(deadline: Instant) -> &'static str {
 }
 
 /// Whether the input has come back to the desktop of this process, as the switches of the desktop tell.
-#[derive(Default)]
 struct DesktopReturn {
-    /// The input was on another desktop at the last switch.
+    /// The input was on another desktop at the last switch, or at start.
     away: bool,
 }
 
 impl DesktopReturn {
+    /// Starts with the input on the desktop of this process (`here`) or not: started while it is on another one (the
+    /// password screen of the lock, say), the return from there is one too.
+    fn new(here: bool) -> Self {
+        Self { away: !here }
+    }
+
     /// After a switch, the input is on the desktop of this process (`here`) or not: whether it came back from
     /// another one. After Win+L it comes back twice: for the time of the lock screen, and unlocked.
     fn switched(&mut self, here: bool) -> bool {
@@ -323,6 +327,12 @@ impl DesktopReturn {
         self.away = !here;
         back
     }
+}
+
+/// The name of the desktop of this process (of its thread), or None if it cannot be read.
+fn this_desktop() -> Option<String> {
+    // SAFETY: the desktop of this thread is not to be closed.
+    desktop_name(unsafe { GetThreadDesktop(GetCurrentThreadId()) })
 }
 
 /// The name of the desktop that has the input ("Default", the user's), or None if this process cannot open it
@@ -453,10 +463,8 @@ mod tests {
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::StationsAndDesktops::GetThreadDesktop;
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
-    use super::{desktop_name, hold_mutex, input_desktop, local_time, parse_option, read_ime, DesktopReturn, Opts};
+    use super::{hold_mutex, input_desktop, local_time, parse_option, read_ime, this_desktop, DesktopReturn, Opts};
 
     #[test]
     fn kana_mode_bit_is_that_of_the_sdk() {
@@ -505,10 +513,10 @@ mod tests {
     }
 
     /// kanata is asked to release the keys once each time the input comes back from another desktop, not at a switch
-    /// that does not leave this one, nor while it is away.
+    /// that does not leave this one, nor while it is away. Started away, the first return is one too.
     #[test]
     fn return_to_this_desktop() {
-        let mut d = DesktopReturn::default();
+        let mut d = DesktopReturn::new(true);
         assert!(!d.switched(true), "never away");
         // Win+L: away, back for the time of the lock screen, away for the password, back unlocked.
         let lock = [false, true, false, true].map(|here| d.switched(here));
@@ -518,13 +526,14 @@ mod tests {
         assert!(!d.switched(false));
         assert!(d.switched(true));
         assert!(!d.switched(true), "already back");
+        // Started on the password screen of the lock: its first switch is the return.
+        assert!(DesktopReturn::new(false).switched(true), "started away");
     }
 
     /// The name of the desktop of this thread can be read (the input may be on another one when the test runs).
     #[test]
     fn reads_the_names_of_the_desktops() {
-        // SAFETY: the desktop of this thread is not to be closed.
-        let home = desktop_name(unsafe { GetThreadDesktop(GetCurrentThreadId()) });
+        let home = this_desktop();
         assert!(home.is_some());
         eprintln!("this desktop {home:?}, the input's {:?}", input_desktop());
     }
