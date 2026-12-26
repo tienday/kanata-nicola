@@ -2,10 +2,62 @@
 //!
 //! Runs in the user session, reads the IME state, and sends layer changes to the kanata TCP port. How it reads the
 //! state depends on the system (docs/design.md, the implementation of IME sync for each OS): fcitx5 over D-Bus on
-//! Linux (`linux.rs`), the IME of the focused window on Windows (`windows.rs`). The options, the connection to
-//! kanata ([`kanata`]) and the log are common.
+//! Linux (`linux.rs`), the IME of the focused window on Windows (`windows.rs`).
 //!
 //! Options: see [`usage`] (`--help`).
+//!
+//! # Structure
+//!
+//! This file is the entry point: it reads the options common to every OS, and leaves the rest to the module of the
+//! OS. The OS is chosen at build time: `cfg` takes in the module of one OS, which this file calls `os` (a strategy
+//! chosen at build time, as the standard library chooses its code for each system).
+//!
+//! | File                | Part                                                          | Built for               |
+//! |---------------------|---------------------------------------------------------------|-------------------------|
+//! | `main.rs`           | the entry point: the common options, the help, the log macros | every OS                |
+//! | `linux.rs`          | the loop of Linux: reads fcitx5, sends to kanata              | Linux                   |
+//! | `windows.rs`        | the loop of Windows: reads the IME, sends to kanata           | Windows                 |
+//! | `kanata.rs`         | the connection to kanata and its log, for both loops          | every OS                |
+//! | `imm.rs`            | the decisions on the IME state of Windows; calls no Win32     | every OS, for its tests |
+//! | the stub `os` below | other systems (a null object): its `run` returns an error     | the other OSes          |
+//!
+//! ## The module of each OS
+//!
+//! Each has four items, with the same signatures (the stub is the smallest form). Only a build for that OS checks
+//! them, so a change to one of them is made in all the modules.
+//!
+//! - `Opts`: the options of that OS, with `Default` (the field `os` of [`Opts`]).
+//! - `usage`: the lines of those options in the help ([`usage`]).
+//! - `parse_option`: takes an argument if it is an option of that OS. [`parse_args`] gives it each argument that is
+//!   not a common option; one that it does not take is an error.
+//! - `run`: the rest of the work, once the options are read.
+//!
+//! ## Why it is divided so
+//!
+//! 1. **Each OS has its own loop**, not a common one that calls the OS. The loops differ in what makes them read
+//!    (the signals of fcitx5, and a slow timer just in case; a timer, and events of windows and desktops) and in
+//!    what they send:
+//!    - On Linux, kanata switches its layer only when told to ([`Kanata::sync`](kanata::Kanata::sync)).
+//!    - On Windows, the NICOLA toggle key stays: kanata is sent the layer when the IME state changes, and is
+//!      corrected when the IME does not follow the key ([`imm::Follow`]).
+//! 2. **The decisions on the IME state are kept apart from the calls to the OS** (a functional core and an
+//!    imperative shell), so that they can be tested apart:
+//!    - On Windows, `windows.rs` reads the IME state with Win32, and [`imm`] decides what to send for it. `imm.rs`
+//!      calls no Win32, so its tests run on every OS. Whether the input is back on this desktop (`DesktopReturn`)
+//!      is not on the IME state: it is decided in `windows.rs`, and its test runs on Windows only.
+//!    - On Linux, the decisions are functions in `linux.rs`, tested there: some of them take the types of the D-Bus
+//!      library.
+//! 3. **No trait for the module of an OS.** It would not check the module of another OS sooner, as that module is
+//!    not built either way, and it would add code.
+//!
+//! ## Other differences between the OSes
+//!
+//! Each is under `cfg` where it is:
+//!
+//! - this file: the console of Windows and the time in the log (`windows_subsystem`, `attach_console`, `log_time`)
+//! - `kanata.rs`, and `imm` in this file: what only one OS uses is marked `allow(dead_code)` for the other
+//! - Cargo.toml: the dependencies of each OS
+//! - tests/docs.rs: the OS whose options are compared with docs/implementation.md
 
 // No console window of its own when started from a task or Explorer (see windows::attach_console).
 #![cfg_attr(windows, windows_subsystem = "windows")]
