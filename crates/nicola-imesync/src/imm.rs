@@ -79,8 +79,8 @@ pub const GRACE: Duration = Duration::from_millis(500);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Send {
     /// The IME state or the foreground window changed, the connection to kanata is new
-    /// ([`Follow::new_connection`]), or kanata's layer is not known (the connection was lost while the IME state was
-    /// read).
+    /// ([`Follow::new_connection`]), or kanata's layer is not known (the connection was lost just before the layer
+    /// was read).
     Follow,
     /// kanata switched to another layer itself, and the IME did not follow within [`GRACE`].
     Correct,
@@ -181,7 +181,7 @@ mod tests {
         // The IME was switched without the toggle key (the mouse, another window): at once.
         assert_eq!(f.decide("nicola", A, Some("base"), t), Some(Send::Follow));
         assert_eq!(f.decide("nicola", A, Some("nicola"), t), None);
-        // The connection was lost while the IME state was read: kanata's layer is not known.
+        // The connection was lost just before kanata's layer was read: the layer is not known.
         assert_eq!(f.decide("nicola", A, None, t), Some(Send::Follow));
     }
 
