@@ -31,7 +31,7 @@ pub use encoder::Encoder;
 
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// Romaji; Unicode only for the tests.
+    /// Romaji, or with some symbols sent as characters (`--unicode-symbols`); Unicode only for the tests.
     pub encoder: Encoder,
     /// Thumb keys (evdev names).
     pub thumb_left: String,
@@ -382,6 +382,10 @@ impl<'a> Generator<'a> {
         };
         let (encoder, sending) = match self.opt.encoder {
             Encoder::Romaji => ("ローマ字（IME はローマ字入力にする）", "文字 → IME に送出するキー列"),
+            Encoder::RomajiUnicodeSymbols => (
+                "ローマ字（IME はローマ字入力にする）。一部の記号は文字（節 6）",
+                "文字 → IME に送出するキー列（一部の記号は文字）",
+            ),
             Encoder::Unicode => ("Unicode（テスト用）", "文字 → kanata の unicode 出力"),
         };
         let [left, right] = self.thumbs.map(labelled);
@@ -530,6 +534,9 @@ impl<'a> Generator<'a> {
     fn layers(&self) -> String {
         let cell_char = match self.opt.encoder {
             Encoder::Romaji => "文字は、節 6 で定義する alias の名前（kanata が送出するのは、その文字のキー列）",
+            Encoder::RomajiUnicodeSymbols => {
+                "文字は、節 6 で定義する alias の名前（kanata が送出するのは、その文字のキー列。一部の記号は文字）"
+            }
             Encoder::Unicode => "文字は、節 6 で定義する alias の名前",
         };
         let raw_thumb_face = self
@@ -760,9 +767,18 @@ impl<'a> Generator<'a> {
             .iter()
             .filter_map(|s| encoder::keys(self.opt.encoder, s))
             .any(|keys| keys.iter().any(|k| k == "lsft"));
-        let about = if arities.is_empty() {
-            ";; 文字ごとに、kanata の unicode で文字を出力する（テスト用。IME を通らない）。\n".to_string()
+        let about = if self.opt.encoder == Encoder::Unicode {
+            ";; 文字ごとに、kanata の unicode で文字を出力する（テスト用）。\n".to_string()
         } else {
+            let unicode: Vec<&str> =
+                self.symbols.iter().copied().filter(|s| encoder::sent_as_unicode(self.opt.encoder, s)).collect();
+            let unicode_note = match unicode.first() {
+                None => String::new(),
+                Some(s) => format!(
+                    ";; 次の記号は、キー列ではなく、kanata の unicode で文字を送出する（(defalias {s} (unicode {s})) の 1 行）: {}\n",
+                    unicode.join(" ")
+                ),
+            };
             let same = self.same_keys_note();
             let romaji_note = match romaji.first() {
                 None => String::new(),
@@ -782,6 +798,7 @@ impl<'a> Generator<'a> {
 ;;   (defvirtualkeys (t! keys2 か k a))
 ;;   (defalias       (t! send2 か k a))
 ;; 数字は、送出のキー列のキーの数（lsft も数える。か = k a は 2、？ = lsft / は 2）。
+{unicode_note}\
 {romaji_note}\
 {same}"
             )

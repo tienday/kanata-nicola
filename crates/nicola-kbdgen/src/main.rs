@@ -4,7 +4,7 @@
 
 use std::process::ExitCode;
 
-use nicola_kbdgen::{generate_parts, Options, ENV_FILE};
+use nicola_kbdgen::{generate_parts, Encoder, Options, ENV_FILE};
 use nicola_layout::{LayoutDef, NICOLA_J};
 
 fn usage() -> String {
@@ -25,6 +25,8 @@ options:
   --toggle <KEY|none>      NICOLA ON/OFF toggle key (default {toggle}; the Hankaku/Zenkaku key is KEY_GRAVE)
   --key-as-ctrl <KEY>      key to treat as Ctrl besides left and right Ctrl (repeatable;
                            e.g. KEY_CAPSLOCK with xkb ctrl:nocaps)
+  --unicode-symbols        for Windows: send the symbols that the Microsoft IME has no romaji for as characters
+                           (docs/windows.md)
   --include-device <name>  keyboard name to grab (repeatable; how to find it: docs/settings.md). All keyboards if omitted
   --exclude-device <name>  keyboard name not to grab (repeatable)
   --extra-kbd <file>       the user's own kanata file, read with include at the end (key bindings with
@@ -84,6 +86,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 opt.toggle_key = (k != "none").then_some(k);
             }
             "--key-as-ctrl" => opt.keys_as_ctrl.push(value(&mut args, &a)?),
+            "--unicode-symbols" => opt.encoder = Encoder::RomajiUnicodeSymbols,
             "--include-device" => opt.include_device_names.push(value(&mut args, &a)?),
             "--exclude-device" => opt.exclude_device_names.push(value(&mut args, &a)?),
             "--extra-kbd" => {

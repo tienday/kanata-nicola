@@ -102,25 +102,34 @@ fn decode_output(raw: &[(String, u64)], decoder: &Decoder) -> Vec<String> {
     decoder.decode(&events)
 }
 
-/// With random fast typing, the romaji output matches the judgment (the Unicode output).
+/// As `decode_output`, for an output with characters (`outU:`) between the keys. The keys before a character are
+/// decoded apart from those after it, as the IME takes them (romaji cut by a character gives no kana).
+fn decode_with_characters(raw: &[(String, u64)], decoder: &Decoder) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in raw.split_inclusive(|(e, _)| e.starts_with("outU:")) {
+        out.extend(decode_output(part, decoder));
+        out.extend(part.last().and_then(|(e, _)| e.strip_prefix("outU:")).map(canonical));
+    }
+    out
+}
+
+/// With random fast typing on `keys`, the output of `encoder` matches the judgment (the Unicode output).
 /// The judgment is the same, so any difference means a character broke during output (regression test for OQ-11).
 /// Returns the failures. No output key may be left pressed (checked here, whatever the failures).
-fn random_typing_failures(cases: usize) -> Vec<String> {
-    let layout = LayoutDef::parse(NICOLA_J).unwrap();
-    let uni = generate(&layout, &Options { encoder: Encoder::Unicode, ..nicola_on() }).unwrap();
-    let cfg = generate(&layout, &nicola_on()).unwrap();
-    let decoder = Decoder::new(&layout);
+fn random_typing_failures(layout: &LayoutDef, encoder: Encoder, keys: &[&str], cases: usize) -> Vec<String> {
+    let uni = generate(layout, &Options { encoder: Encoder::Unicode, ..nicola_on() }).unwrap();
+    let cfg = generate(layout, &Options { encoder, ..nicola_on() }).unwrap();
+    let decoder = Decoder::new(layout);
 
-    let keys = ["W", "E", "R", "T", "A", "S", "D", "K", "L", "J", "I", "O", "N", "M", "OL", "OR"];
     let mut rnd = rng(0x2545_F491_4F6C_DD1D);
     let mut failures = Vec::new();
     for i in 0..cases {
-        let input = random_input(&mut rnd, &keys);
+        let input = random_input(&mut rnd, keys);
         let want: Vec<String> = simulate(&uni, &input).into_iter().map(|(s, _)| canonical(&s)).collect();
         let raw = simulate_raw(&cfg, &input);
         let stuck = stuck_keys(&raw);
         assert!(stuck.is_empty(), "case {i}: {input}\n  output keys left pressed: {stuck:?}");
-        let got = decode_output(&raw, &decoder);
+        let got = decode_with_characters(&raw, &decoder);
         if got != want {
             failures.push(format!("case {i}: {input}\n  want: {}\n  got:  {}", want.join(" "), got.join(" ")));
         }
@@ -140,16 +149,50 @@ fn random_cases() -> usize {
 /// docs/design.md §7.2 says (fixed seed, so deterministic); more cases may differ in up to 1.0%.
 #[test]
 fn random_typing_romaji() {
+    random_typing("romaji", &LayoutDef::parse(NICOLA_J).unwrap(), Encoder::Romaji, &CHARACTER_KEYS);
+}
+
+/// The same with `--unicode-symbols`: characters (→ … 『 of the symbols overlay) and keys mixed keep their order.
+#[test]
+fn random_typing_unicode_symbols() {
+    let mut layout = LayoutDef::parse(NICOLA_J).unwrap();
+    layout.apply_overlay(common::SYMBOLS_OVERLAY).unwrap();
+    // The two keys with symbols come up as often as the others together.
+    let symbols = ["Q", "LEFTBRACE"].repeat(CHARACTER_KEYS.len() / 2);
+    let keys = [&CHARACTER_KEYS[..], &symbols].concat();
+    random_typing("unicode symbols", &layout, Encoder::RomajiUnicodeSymbols, &keys);
+}
+
+/// Character keys of the standard layout, and the thumb keys, for the random typing.
+const CHARACTER_KEYS: [&str; 16] = ["W", "E", "R", "T", "A", "S", "D", "K", "L", "J", "I", "O", "N", "M", "OL", "OR"];
+
+fn random_typing(what: &str, layout: &LayoutDef, encoder: Encoder, keys: &[&str]) {
     let cases = random_cases();
-    let f = random_typing_failures(cases);
-    println!("romaji: {} of {cases} differ", f.len());
+    let f = random_typing_failures(layout, encoder, keys, cases);
+    println!("{what}: {} of {cases} differ", f.len());
     let limit = if cases == DEFAULT_RANDOM_CASES { 0 } else { cases * 10 / 1000 };
     assert!(
         f.len() <= limit,
-        "Romaji: {} of {cases} differ (limit {limit}):\n{}",
+        "{what}: {} of {cases} differ (limit {limit}):\n{}",
         f.len(),
         f[..f.len().min(5)].join("\n")
     );
+}
+
+/// `--unicode-symbols` on the standard layout: 〜『』 of the number row come out as one character each, with no key,
+/// and the characters around them are typed as before.
+#[test]
+fn unicode_symbols_are_sent_as_characters() {
+    let layout = LayoutDef::parse(NICOLA_J).unwrap();
+    let cfg = generate(&layout, &Options { encoder: Encoder::RomajiUnicodeSymbols, ..nicola_on() }).unwrap();
+    for (key, symbol) in [("3", "〜"), ("0", "『"), ("MINUS", "』")] {
+        // か, the symbol with the right thumb key, か.
+        let input = format!("d:W@0 u:W@30 d:HENKAN@60 d:{key}@80 u:{key}@110 u:HENKAN@140 d:W@170 u:W@200");
+        let raw = simulate_raw(&cfg, &input);
+        assert!(stuck_keys(&raw).is_empty(), "{input}: {:?}", stuck_keys(&raw));
+        let sent: Vec<&str> = raw.iter().map(|(e, _)| e.as_str()).filter(|e| !e.starts_with("out:↑")).collect();
+        assert_eq!(sent, ["out:↓K", "out:↓A", &format!("outU:{symbol}"), "out:↓K", "out:↓A"], "{input}");
+    }
 }
 
 /// The roll in docs/kanata-kbd-design.md §2.2 (its sequence diagram): the keys pressed at the times it gives send

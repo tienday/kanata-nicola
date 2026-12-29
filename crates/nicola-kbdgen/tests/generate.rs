@@ -45,7 +45,7 @@ fn generated_configs_parse_in_kanata() {
     overlaid.apply_overlay(common::SYMBOLS_OVERLAY).unwrap();
     let layouts = [LayoutDef::parse(NICOLA_J).unwrap(), overlaid];
     for layout in &layouts {
-        for encoder in [Encoder::Romaji, Encoder::Unicode] {
+        for encoder in [Encoder::Romaji, Encoder::RomajiUnicodeSymbols, Encoder::Unicode] {
             for start_enabled in [false, true] {
                 let opt = Options { encoder, start_enabled, ..Options::default() };
                 parses(&generate(layout, &opt).unwrap(), &format!("{encoder:?}"));
@@ -103,6 +103,39 @@ fn romaji_parentheses_share_the_definitions_of_the_full_width_ones() {
         assert!(cfg.contains(cell), "no {cell}");
         assert_eq!(cfg.matches(definition).count(), 1, "{definition}");
     }
+}
+
+/// `--unicode-symbols` changes how the symbols are sent (section 6) and the comments on it, and nothing else: the
+/// layers and the characters sent with keys are the same. A character missing from the romaji table (※) can then be
+/// written in an overlay, and a face written as romaji is still typed.
+#[test]
+fn unicode_symbols_change_only_the_sending_of_symbols() {
+    let mut layout = LayoutDef::parse(NICOLA_J).unwrap();
+    layout.apply_overlay("[keys.KEY_LEFTBRACE]\nsolo = \"→\"\nlthumb = \"zh\"\n").unwrap();
+    let mixed = Options { encoder: Encoder::RomajiUnicodeSymbols, ..Options::default() };
+    let lines = |opt: &Options| -> Vec<String> {
+        let cfg = generate(&layout, opt).unwrap();
+        cfg.lines().filter(|l| !l.starts_with(";;")).map(String::from).collect()
+    };
+    let (keys, unicode) = (lines(&Options::default()), lines(&mixed));
+    let only = |a: &[String], b: &[String]| -> Vec<String> { a.iter().filter(|l| !b.contains(l)).cloned().collect() };
+    assert_eq!(
+        only(&unicode, &keys),
+        [
+            "(defalias 〜 (unicode 〜))",
+            "(defalias 『 (unicode 『))",
+            "(defalias 』 (unicode 』))",
+            "(defvirtualkeys (t! keys2 zh z h))",
+            "(defalias       → (unicode →)  (t! send2 zh z h))",
+        ]
+    );
+    assert!(only(&keys, &unicode).iter().all(|l| l.starts_with("(def")), "{:?}", only(&keys, &unicode));
+
+    layout.apply_overlay("[keys.KEY_APOSTROPHE]\nrthumb = \"※\"\n").unwrap();
+    assert!(generate(&layout, &Options::default()).unwrap_err().to_string().contains("not in the romaji table"));
+    let cfg = generate(&layout, &mixed).unwrap();
+    parses(&cfg, "※ with --unicode-symbols");
+    assert!(cfg.contains("\n(defalias ※ (unicode ※))\n"), "{cfg}");
 }
 
 /// A key that an overlay adds without its position is shown by its name alone, in the file and in messages.
@@ -499,4 +532,24 @@ fn docs_editing_examples_of_the_kbd_guide_load() {
     );
     parses(&cfg, "kbd/nicola.kbd with the edits of docs/kanata-kbd.md §2.2");
     assert_eq!(common::presses(&cfg, "layer:nicola@0 d:COMMA@10 u:COMMA@40"), ["X", "T", "U"], "{after}");
+}
+
+/// The example of docs/windows.md §5.1 (the definitions of a symbol, and the line that replaces them), applied to
+/// `kbd/nicola.kbd`, gives the definition that `--unicode-symbols` writes.
+#[test]
+fn docs_unicode_example_of_the_windows_guide_is_what_the_option_writes() {
+    let doc = fs::read_to_string(repo().join("docs/windows.md")).unwrap().replace("\r\n", "\n");
+    let section = doc.split("\n### 5.1 ").nth(1).expect("docs/windows.md has §5.1");
+    let section = section.split("\n### ").next().unwrap();
+    let blocks: Vec<&str> =
+        section.split("```lisp\n").skip(1).map(|block| block.split("```").next().unwrap()).collect();
+    let [before, after] = blocks[..] else { panic!("the definitions before and after: {blocks:?}") };
+    let main = include_str!("../../../kbd/nicola.kbd").replace("\r\n", "\n");
+    assert_eq!(main.matches(before).count(), 1, "{before}");
+    let opt = Options { encoder: Encoder::RomajiUnicodeSymbols, ..Options::default() };
+    let with_option = generate(&LayoutDef::parse(NICOLA_J).unwrap(), &opt).unwrap();
+    assert_eq!(with_option.matches(after).count(), 1, "{after}");
+    let env_file = fs::read_to_string(repo().join("kbd").join(ENV_FILE)).unwrap();
+    let cfg = main.replace(before, after).replace(&format!("(include {ENV_FILE})"), &env_file);
+    parses(&cfg, "kbd/nicola.kbd with the edit of docs/windows.md §5.1");
 }

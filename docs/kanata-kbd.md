@@ -155,6 +155,7 @@ kanata --check -c ~/.config/kanata-nicola/kbd/nicola.kbd
 | 親指キー | `--thumbs` |
 | NICOLA 切替キー | `--toggle` |
 | Ctrl として扱うキーのうち、修飾キーと `caps` 以外のキー（[§2.1](#21-環境固有設定user-customkbd)） | `--key-as-ctrl` |
+| 記号の送出の方法（Windows の Microsoft IME で使用する場合。[Windows での利用 §5](windows.md#5-microsoft-ime-での記号の入力)） | `--unicode-symbols` |
 
 親指キーと NICOLA 切替キーは、配列プロファイルの中のいくつもの定義（`defsrc`、レイヤ、alias）に記述されている。配列プロファイルを編集しても変更できるが、変更する箇所が多く、変更の漏れが起きやすい。
 
