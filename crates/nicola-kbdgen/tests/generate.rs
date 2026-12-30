@@ -1,15 +1,15 @@
 //! Generator tests: the romaji table covers every symbol in the layout, kanata can load every
 //! generated form, the virtual key that releases all keys covers them, the prebuilt files in `kbd/` are up to date,
-//! the docs name only those files, the settings of the environment file and the versions and options of the build,
-//! `--version` prints the version of the package and `-h` the same as `--help`, and the examples of editing them by
-//! hand and of an extra kanata file load.
+//! the docs name only those files, the settings of the environment file, the versions and options of the build and the
+//! symbols that `--unicode-symbols` sends as characters, `--version` prints the version of the package and `-h` the
+//! same as `--help`, and the examples of editing them by hand and of an extra kanata file load.
 
 mod common;
 mod repository;
 
 use std::fs;
 
-use nicola_kbdgen::encoder::{romaji, UNSENDABLE};
+use nicola_kbdgen::encoder::{romaji, sent_as_unicode, UNSENDABLE};
 use nicola_kbdgen::{generate, generate_parts, Encoder, Options, ENV_FILE, RELEASE_ALL};
 use nicola_layout::{LayoutDef, NICOLA_J};
 use repository::{documents, repo};
@@ -106,8 +106,9 @@ fn romaji_parentheses_share_the_definitions_of_the_full_width_ones() {
 }
 
 /// `--unicode-symbols` changes how the symbols are sent (section 6) and the comments on it, and nothing else: the
-/// layers and the characters sent with keys are the same. A character missing from the romaji table (※) can then be
-/// written in an overlay, and a face written as romaji is still typed.
+/// layers and the characters sent with keys are the same. A symbol missing from the romaji table (※) can then be
+/// written in an overlay, and a face written as romaji is still typed. The header says that the file is for Windows:
+/// kanata on Linux loads it too, but types the character codes.
 #[test]
 fn unicode_symbols_change_only_the_sending_of_symbols() {
     let mut layout = LayoutDef::parse(NICOLA_J).unwrap();
@@ -136,6 +137,30 @@ fn unicode_symbols_change_only_the_sending_of_symbols() {
     let cfg = generate(&layout, &mixed).unwrap();
     parses(&cfg, "※ with --unicode-symbols");
     assert!(cfg.contains("\n(defalias ※ (unicode ※))\n"), "{cfg}");
+    let sending = cfg.lines().find(|l| l.starts_with(";; 送出:")).expect("the header says how it sends");
+    assert!(sending.contains("Windows 用"), "{sending}");
+}
+
+/// The docs that list the symbols with z + key romaji, which `--unicode-symbols` sends as characters, list all of
+/// them and no other.
+#[test]
+fn docs_list_the_z_symbols() {
+    // In the order of the character codes, as sorted.
+    let symbols: Vec<String> = ('\0'..='\u{FFFF}')
+        .map(String::from)
+        .filter(|c| romaji(c).is_some() && sent_as_unicode(Encoder::RomajiUnicodeSymbols, c))
+        .collect();
+    for (doc, before, after) in [
+        ("docs/design.md", "\n| z＋キーのローマ字で送出する記号 |", "|"),
+        ("docs/windows.md", "\nMozc 系の IME で z＋キーのローマ字で入力する記号（", "）"),
+    ] {
+        let text = fs::read_to_string(repo().join(doc)).unwrap().replace("\r\n", "\n");
+        let list = text.split(before).nth(1).unwrap_or_else(|| panic!("{doc}: no {before:?}"));
+        let list = list.split(after).next().unwrap();
+        let mut listed: Vec<&str> = list.split('`').skip(1).step_by(2).collect();
+        listed.sort_unstable();
+        assert_eq!(listed, symbols, "{doc}: {list}");
+    }
 }
 
 /// A key that an overlay adds without its position is shown by its name alone, in the file and in messages.

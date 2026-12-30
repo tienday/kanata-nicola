@@ -383,7 +383,7 @@ impl<'a> Generator<'a> {
         let (encoder, sending) = match self.opt.encoder {
             Encoder::Romaji => ("ローマ字（IME はローマ字入力にする）", "文字 → IME に送出するキー列"),
             Encoder::RomajiUnicodeSymbols => (
-                "ローマ字（IME はローマ字入力にする）。一部の記号は文字（節 6）",
+                "ローマ字（IME はローマ字入力にする）。一部の記号は文字（節 6。Windows 用）",
                 "文字 → IME に送出するキー列（一部の記号は文字）",
             ),
             Encoder::Unicode => ("Unicode（テスト用）", "文字 → kanata の unicode 出力"),
@@ -775,7 +775,7 @@ impl<'a> Generator<'a> {
             let unicode_note = match unicode.first() {
                 None => String::new(),
                 Some(s) => format!(
-                    ";; 次の記号は、キー列ではなく、kanata の unicode で文字を送出する（(defalias {s} (unicode {s})) の 1 行）: {}\n",
+                    ";; 次の記号は、キー列ではなく、kanata の unicode で文字を送出する（(defalias {s} (unicode {s})) と定義する）: {}\n",
                     unicode.join(" ")
                 ),
             };

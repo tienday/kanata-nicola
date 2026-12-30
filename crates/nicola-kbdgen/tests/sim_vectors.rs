@@ -113,10 +113,22 @@ fn decode_with_characters(raw: &[(String, u64)], decoder: &Decoder) -> Vec<Strin
     out
 }
 
-/// With random fast typing on `keys`, the output of `encoder` matches the judgment (the Unicode output).
-/// The judgment is the same, so any difference means a character broke during output (regression test for OQ-11).
-/// Returns the failures. No output key may be left pressed (checked here, whatever the failures).
-fn random_typing_failures(layout: &LayoutDef, encoder: Encoder, keys: &[&str], cases: usize) -> Vec<String> {
+/// Default number of cases; raise it with `NICOLA_RANDOM_CASES`.
+const DEFAULT_RANDOM_CASES: usize = 1000;
+
+fn random_cases() -> usize {
+    std::env::var("NICOLA_RANDOM_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_RANDOM_CASES)
+}
+
+/// Character keys of the standard layout, and the thumb keys, for the random typing.
+const CHARACTER_KEYS: [&str; 16] = ["W", "E", "R", "T", "A", "S", "D", "K", "L", "J", "I", "O", "N", "M", "OL", "OR"];
+
+/// With random fast typing on `keys`, the output of `encoder` matches the judgment (the Unicode output), and no
+/// output key is left pressed. The judgment is the same, so any difference means a character broke during output
+/// (regression test for OQ-11). The default cases have none (fixed seed, so deterministic); more cases may differ in
+/// up to 1.0%.
+fn random_typing(what: &str, layout: &LayoutDef, encoder: Encoder, keys: &[&str]) {
+    let cases = random_cases();
     let uni = generate(layout, &Options { encoder: Encoder::Unicode, ..nicola_on() }).unwrap();
     let cfg = generate(layout, &Options { encoder, ..nicola_on() }).unwrap();
     let decoder = Decoder::new(layout);
@@ -134,19 +146,19 @@ fn random_typing_failures(layout: &LayoutDef, encoder: Encoder, keys: &[&str], c
             failures.push(format!("case {i}: {input}\n  want: {}\n  got:  {}", want.join(" "), got.join(" ")));
         }
     }
-    failures
-}
-
-/// Default number of cases; raise it with `NICOLA_RANDOM_CASES`.
-const DEFAULT_RANDOM_CASES: usize = 1000;
-
-fn random_cases() -> usize {
-    std::env::var("NICOLA_RANDOM_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_RANDOM_CASES)
+    println!("{what}: {} of {cases} differ", failures.len());
+    let limit = if cases == DEFAULT_RANDOM_CASES { 0 } else { cases * 10 / 1000 };
+    assert!(
+        failures.len() <= limit,
+        "{what}: {} of {cases} differ (limit {limit}):\n{}",
+        failures.len(),
+        failures[..failures.len().min(5)].join("\n")
+    );
 }
 
 /// Romaji shares vowels among many characters, so when a roll overlaps the keys of the previous character,
 /// a reordering remains (OQ-11), seen with more cases than the default. The default cases have none, as
-/// docs/design.md §7.2 says (fixed seed, so deterministic); more cases may differ in up to 1.0%.
+/// docs/design.md §7.2 says.
 #[test]
 fn random_typing_romaji() {
     random_typing("romaji", &LayoutDef::parse(NICOLA_J).unwrap(), Encoder::Romaji, &CHARACTER_KEYS);
@@ -161,22 +173,6 @@ fn random_typing_unicode_symbols() {
     let symbols = ["Q", "LEFTBRACE"].repeat(CHARACTER_KEYS.len() / 2);
     let keys = [&CHARACTER_KEYS[..], &symbols].concat();
     random_typing("unicode symbols", &layout, Encoder::RomajiUnicodeSymbols, &keys);
-}
-
-/// Character keys of the standard layout, and the thumb keys, for the random typing.
-const CHARACTER_KEYS: [&str; 16] = ["W", "E", "R", "T", "A", "S", "D", "K", "L", "J", "I", "O", "N", "M", "OL", "OR"];
-
-fn random_typing(what: &str, layout: &LayoutDef, encoder: Encoder, keys: &[&str]) {
-    let cases = random_cases();
-    let f = random_typing_failures(layout, encoder, keys, cases);
-    println!("{what}: {} of {cases} differ", f.len());
-    let limit = if cases == DEFAULT_RANDOM_CASES { 0 } else { cases * 10 / 1000 };
-    assert!(
-        f.len() <= limit,
-        "{what}: {} of {cases} differ (limit {limit}):\n{}",
-        f.len(),
-        f[..f.len().min(5)].join("\n")
-    );
 }
 
 /// `--unicode-symbols` on the standard layout: 〜『』 of the number row come out as one character each, with no key,

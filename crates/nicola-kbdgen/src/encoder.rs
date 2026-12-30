@@ -12,9 +12,8 @@ pub enum Encoder {
     /// Used with the IME in romaji input (`か` → `k a`).
     Romaji,
     /// As `Romaji`, but the symbols that not every IME has romaji for are sent as characters, with Kanata's unicode
-    /// output: [`Z_SYMBOLS`], and single characters missing from the romaji table (`※`). For Windows, where the
-    /// Microsoft IME takes such characters or passes them on to the application; on Linux, Kanata types the character
-    /// code instead (Ctrl+Shift+U).
+    /// output ([`sent_as_unicode`]). For Windows, where the Microsoft IME takes such characters or passes them on to
+    /// the application; on Linux, Kanata types the character code instead (Ctrl+Shift+U).
     RomajiUnicodeSymbols,
     /// Kanata's unicode output for every character, one output per character. Not for real use; the tests use it to
     /// check the decision logic apart from the romaji sending.
@@ -145,10 +144,6 @@ pub fn romaji(symbol: &str) -> Option<&'static str> {
 /// key itself; any other character missing from the romaji table is an error ([`check`]).
 pub const UNSENDABLE: [&str; 2] = ["゛", "゜"];
 
-/// The characters whose romaji in the table is z + a key that gives no kana. Mozc and the IMEs that share its romaji
-/// table have it; the Microsoft IME does not (`zl` stays ｚｌ).
-pub const Z_SYMBOLS: [&str; 9] = ["→", "←", "↑", "↓", "…", "‥", "『", "』", "〜"];
-
 /// Whether a face is romaji to type in the IME: one written in ASCII. It is sent as written
 /// ([`typed_keys`]), whatever the IME makes of it (`z*` gives ※ if the IME's romaji table has it).
 pub fn is_romaji(face: &str) -> bool {
@@ -238,20 +233,28 @@ pub fn typed_keys(romaji: &str) -> Result<Vec<&'static str>, String> {
     Ok(keys)
 }
 
+/// Whether the face is one symbol (Kanata's unicode action takes one character). Kana, kanji and letters are not
+/// symbols: the IME may turn them into others (Ａ into あ).
+fn is_symbol(face: &str) -> bool {
+    let mut chars = face.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None)
+        if !c.is_alphabetic() && !c.is_whitespace() && !c.is_control())
+}
+
 /// Whether the face is sent as a character, with Kanata's unicode output, instead of keys. Never a face written as
 /// romaji: with `RomajiUnicodeSymbols` too, `zl` types the romaji (for an IME whose romaji table has it).
 pub fn sent_as_unicode(encoder: Encoder, symbol: &str) -> bool {
+    if is_romaji(symbol) {
+        return false;
+    }
     match encoder {
         Encoder::Romaji => false,
+        // The symbols missing from the romaji table (※), and those whose romaji is z + a key (→): Mozc and the IMEs
+        // that share its romaji table have it, but the Microsoft IME does not (`zl` stays ｚｌ).
         Encoder::RomajiUnicodeSymbols => {
-            let mut chars = symbol.chars();
-            // Kanata's unicode action takes one character.
-            let single =
-                matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_whitespace() && !c.is_control());
-            Z_SYMBOLS.contains(&symbol)
-                || (single && !is_romaji(symbol) && romaji(symbol).is_none() && !UNSENDABLE.contains(&symbol))
+            is_symbol(symbol) && !UNSENDABLE.contains(&symbol) && romaji(symbol).is_none_or(|r| r.starts_with('z'))
         }
-        Encoder::Unicode => !is_romaji(symbol),
+        Encoder::Unicode => true,
     }
 }
 
@@ -283,9 +286,14 @@ pub fn check(encoder: Encoder, face: &str) -> Result<(), String> {
         return Ok(());
     }
     let codes: Vec<String> = face.chars().map(|c| format!("U+{:04X}", c as u32)).collect();
+    let option = if sent_as_unicode(Encoder::RomajiUnicodeSymbols, face) {
+        ", or use --unicode-symbols (for Windows)"
+    } else {
+        ""
+    };
     Err(format!(
         "{face:?} ({}) is not in the romaji table; to send what the IME should type, write the romaji in ASCII \
-         (half-width letters and symbols)",
+         (half-width letters and symbols){option}",
         codes.join(" ")
     ))
 }
@@ -369,6 +377,9 @@ mod tests {
         }
         assert!(check(Encoder::Romaji, "～").unwrap_err().contains("(U+FF5E)"));
         assert!(check(Encoder::Romaji, "\u{304B}\u{3099}").unwrap_err().contains("(U+304B U+3099)"));
+        // The option is named only for a symbol that it can send.
+        assert!(check(Encoder::Romaji, "※").unwrap_err().contains("--unicode-symbols"));
+        assert!(!check(Encoder::Romaji, "Ａ").unwrap_err().contains("--unicode-symbols"));
         for face in ["か", "〜", "？", "「", "゛", "゜", "z*", "?"] {
             assert_eq!(check(Encoder::Romaji, face), Ok(()), "{face}");
         }
@@ -378,25 +389,12 @@ mod tests {
         assert!(!supports(Encoder::Unicode, "z*"));
     }
 
-    /// The list of the z + key symbols is that of the romaji table, whatever is added to it.
-    #[test]
-    fn z_symbols_are_those_of_the_romaji_table() {
-        let in_table = |c: &char| {
-            romaji(&c.to_string()).is_some_and(|r| r.starts_with('z') && !r.ends_with(['a', 'i', 'u', 'e', 'o']))
-        };
-        let mut table: Vec<String> = ('\0'..='\u{FFFF}').filter(in_table).map(String::from).collect();
-        let mut listed = Z_SYMBOLS.map(String::from).to_vec();
-        table.sort();
-        listed.sort();
-        assert_eq!(table, listed);
-    }
-
     /// `--unicode-symbols`: only the symbols without romaji of their own in every IME are sent as characters. The
     /// rest, and the faces written as romaji, are sent with the same keys as without it.
     #[test]
     fn unicode_symbols_are_the_only_characters_sent_as_unicode() {
         let mixed = Encoder::RomajiUnicodeSymbols;
-        for face in Z_SYMBOLS.into_iter().chain(["※", "［", "～", "○", "漢"]) {
+        for face in ["→", "←", "↑", "↓", "…", "‥", "『", "』", "〜", "※", "［", "～", "○", "①"] {
             assert!(sent_as_unicode(mixed, face) && supports(mixed, face), "{face}");
             assert_eq!((keys(mixed, face), check(mixed, face)), (None, Ok(())), "{face}");
         }
@@ -405,11 +403,12 @@ mod tests {
             assert_eq!(keys(mixed, face), keys(Encoder::Romaji, face), "{face}");
             assert!(keys(mixed, face).is_some(), "{face}");
         }
-        // As without it: ゛ and ゜ give the key itself, and what is not one visible character is an error.
+        // As without it: ゛ and ゜ give the key itself; kana, kanji and letters missing from the romaji table, a space
+        // and more than one character are errors.
         for face in UNSENDABLE {
             assert!(!supports(mixed, face) && check(mixed, face).is_ok(), "{face}");
         }
-        for face in ["※※", "ｚ＊", "が\u{3099}", "\u{3000}", "*z"] {
+        for face in ["ゎ", "ア", "ヽ", "漢", "々", "Ａ", "\u{3000}", "※※", "ｚ＊", "が\u{3099}", "*z"] {
             assert!(!supports(mixed, face) && check(mixed, face).is_err(), "{face:?}");
         }
     }
