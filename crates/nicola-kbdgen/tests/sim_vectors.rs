@@ -123,10 +123,10 @@ fn random_cases() -> usize {
 /// Character keys of the standard layout, and the thumb keys, for the random typing.
 const CHARACTER_KEYS: [&str; 16] = ["W", "E", "R", "T", "A", "S", "D", "K", "L", "J", "I", "O", "N", "M", "OL", "OR"];
 
-/// With random fast typing on `keys`, and the thumb keys pressed alone sent among the characters, the output of `encoder` matches the judgment (the Unicode output), and no
-/// output key is left pressed. The judgment is the same, so any difference means a character broke during output
-/// (regression test for OQ-11). The default cases have none (fixed seed, so deterministic); more cases may differ in
-/// up to 1.0%.
+/// With random fast typing on `keys`, and the thumb keys pressed alone sent among the characters, the output of
+/// `encoder` matches the judgment (the Unicode output), and no output key is left pressed. The judgment is the same, so
+/// any difference means a character broke during output (regression test for OQ-11). The default cases have none (fixed
+/// seed, so deterministic); more cases may differ in up to 1.0%.
 fn random_typing(what: &str, layout: &LayoutDef, encoder: Encoder, keys: &[&str]) {
     let cases = random_cases();
     let uni = generate(layout, &Options { encoder: Encoder::Unicode, thumb_tap: true, ..nicola_on() }).unwrap();

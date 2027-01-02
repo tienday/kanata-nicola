@@ -36,8 +36,8 @@ pub struct Options {
     /// Thumb keys (evdev names).
     pub thumb_left: String,
     pub thumb_right: String,
-    /// Whether a thumb key that is an IME key (`IME_KEYS`) is sent when it is pressed and released alone. Another one
-    /// (Space) always is.
+    /// Whether a thumb key that is an IME key (`IME_KEYS`) is sent when it is pressed and released alone. Any other
+    /// key (Space, Enter and the like) always is.
     pub thumb_tap: bool,
     /// Key that toggles the NICOLA layer (evdev name). The key's own output is sent too.
     pub toggle_key: Option<String>,

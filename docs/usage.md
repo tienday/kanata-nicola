@@ -147,9 +147,9 @@ NICOLA は、IME で日本語を入力するときだけ ON にする。切り�
 | IME 同期（推奨。fcitx5＋Mozc） | IME を切り替えるだけでよい。Mozc がひらがな・カタカナのときに ON、直接入力・英数のときに OFF になる。IME を切り替えるキー、マウス、ウィンドウの切り替え、トレイや入力パネルのメニューのどれで切り替えても追従する |
 | NICOLA 切替キーの方式（既定。ibus はこの方式） | 半角/全角で、IME と NICOLA を一緒に切り替える。NICOLA は OFF で始まるので、IME も OFF にしておく。IME の実際の状態を参照しないため、ずれることがある。ずれた場合は、IME の側（トレイのメニュー等）で、IME の ON/OFF を NICOLA に合わせる |
 
-NICOLA が ON の間も、Ctrl・Alt・Super・Shift を押している間は、キーをそのまま出力する（Ctrl+C 等のショートカットや Shift+英字が機能する）。
+**修飾キーとの組み合わせ:** NICOLA が ON の間も、Ctrl・Alt・Super・Shift を押している間は、キーをそのまま出力する（Ctrl+C 等のショートカットや Shift+英字が機能する）。
 
-NICOLA が ON の間は、親指キーの無変換・変換だけを押して離しても、何も起きない（誤って押したときに、変換や、カタカナ等への入力モードの切り替えが実行されないようにするため）。これらのキーを変換・再変換等に使用する場合は、`NICOLA_THUMB_TAP=1` を指定する（[設定リファレンス §2](settings.md#2-設定項目)）。
+**親指キーだけを押した場合:** NICOLA が ON の間は、親指キーの無変換・変換だけを押して離しても、何も起きない（誤って押したときに、変換や、カタカナ等への入力モードの切り替えが実行されないようにするため）。これらのキーを変換・再変換や、IME の ON/OFF に使用する場合は、`NICOLA_THUMB_TAP=1` を指定する（[設定リファレンス §2](settings.md#2-設定項目)）。
 
 ### 3.2 起動・停止
 
@@ -198,6 +198,7 @@ journalctl --user -u kanata-nicola-imesync --since today             # IME の�
 | NICOLA で入力できない（キーボードは NICOLA なしで使用できる。設定を変更した後など） | 常駐サービスが起動していない。`systemctl --user status kanata-nicola` に理由（設定の値の誤り、ほかに動作中の kanata など）が表示されるので、原因を取り除いてから `systemctl --user restart kanata-nicola` を実行する |
 | 起動の失敗が続き、停止した | 失敗が続くと、systemd が再起動を中止する。原因を取り除いてから、`systemctl --user reset-failed kanata-nicola` と `systemctl --user restart kanata-nicola` を実行する |
 | NICOLA が ON のときだけ、Ctrl のショートカットが異なる動作になる（CapsLock+A で全選択にならず、Ctrl+U など別のキーとして機能する） | CapsLock を Ctrl にしている環境で起きる。常駐サービスを再起動する（デスクトップの設定は起動時に読み取る）。解消しない場合は、`config.env` に `NICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK` を記述する（[設定リファレンス §2](settings.md#2-設定項目)） |
+| NICOLA が ON のとき、無変換・変換だけを押しても、変換・再変換や IME の ON/OFF ができない | 既定の動作である。これらのキーを使用する場合は、`config.env` に `NICOLA_THUMB_TAP=1` を記述する（[§3.1](#31-nicola-入力の-onoff)） |
 | IME が OFF なのに NICOLA が ON（ローマ字がそのまま入力される） | NICOLA 切替キーの方式のずれ。IME の側で合わせる（[§3.1](#31-nicola-入力の-onoff)）。fcitx5 の場合は、IME 同期（`NICOLA_IME_SYNC=1`）にすると起きない |
 | IME 同期で、NICOLA が IME に追従しない（Mozc が直接入力・英数のときも ON になる等） | GNOME では、トレイを表示する拡張か入力パネルの拡張が有効かを確認する（[§2.2](#22-ime-の準備)）。IME の状態を読み取れているかは、`cargo run -q --release -p nicola-imesync -- --dry-run` で確認できる。Mozc のモードを変更するたびに `fcitx5=2 im=mozc mozc=hiragana -> nicola` のような行が表示され、ひらがな・カタカナで `-> nicola`、それ以外で `-> base` の場合は、正しく読み取れている |
 | キーが押されたままになった | そのキーを一度押して離す。解消しない場合は、非常停止する（[§3.2](#32-起動停止)） |

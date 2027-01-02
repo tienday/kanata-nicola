@@ -1,8 +1,9 @@
 //! Generator tests: the romaji table covers every symbol in the layout, kanata can load every
 //! generated form, the virtual key that releases all keys covers them, the prebuilt files in `kbd/` are up to date,
-//! the docs name only those files, the settings of the environment file, the versions and options of the build and the
-//! symbols that `--unicode-symbols` sends as characters, `--version` prints the version of the package and `-h` the
-//! same as `--help`, and the examples of editing them by hand and of an extra kanata file load.
+//! the docs name only those files, the settings of the environment file, the versions and options of the build, the
+//! symbols that `--unicode-symbols` sends as characters and the thumb keys that `--thumb-tap` sends, `--version` prints
+//! the version of the package and `-h` the same as `--help`, and the examples of editing them by hand and of an extra
+//! kanata file load.
 
 mod common;
 mod repository;
@@ -10,8 +11,8 @@ mod repository;
 use std::fs;
 
 use nicola_kbdgen::encoder::{romaji, sent_as_unicode, UNSENDABLE};
-use nicola_kbdgen::{generate, generate_parts, Encoder, Options, ENV_FILE, RELEASE_ALL};
-use nicola_layout::{LayoutDef, NICOLA_J};
+use nicola_kbdgen::{generate, generate_parts, kanata_key, Encoder, Options, ENV_FILE, RELEASE_ALL};
+use nicola_layout::{keycodes, LayoutDef, NICOLA_J};
 use repository::{documents, repo};
 
 fn symbols() -> Vec<String> {
@@ -162,6 +163,44 @@ fn docs_list_the_z_symbols() {
         let mut listed: Vec<&str> = list.split('`').skip(1).step_by(2).collect();
         listed.sort_unstable();
         assert_eq!(listed, symbols, "{doc}: {list}");
+    }
+}
+
+/// Of all the keys that can be a thumb key, the ones that send nothing when pressed alone (unless `--thumb-tap`) are
+/// those that `--help` and the docs list; any other (Space, Enter and the like) sends itself.
+#[test]
+fn docs_list_the_thumb_keys_not_sent_alone() {
+    let layout = LayoutDef::parse(NICOLA_J).unwrap();
+    let (mut sent, mut not_sent) = (vec![], vec![]);
+    for name in (0..=u16::from(u8::MAX)).filter_map(keycodes::name_of) {
+        let thumbs = Options { thumb_left: name.into(), thumb_right: "KEY_PAUSE".into(), ..Options::default() };
+        // A key that cannot be a thumb key (a modifier, a character key) is refused.
+        let Ok(cfg) = generate(&layout, &Options { toggle_key: None, ..thumbs }) else { continue };
+        let tap = cfg.lines().find(|l| l.starts_with("  lthumb-tap ")).unwrap();
+        if tap.ends_with(" () XX break)") {
+            not_sent.push(name);
+        } else {
+            assert!(tap.ends_with(&format!(" () {} break)", kanata_key(name).unwrap())), "{name}: {tap}");
+            sent.push(name);
+        }
+    }
+    // In the order of the key codes.
+    assert_eq!(not_sent, ["KEY_HENKAN", "KEY_KATAKANAHIRAGANA", "KEY_MUHENKAN"]);
+    assert!(["KEY_SPACE", "KEY_ENTER", "KEY_CAPSLOCK"].iter().all(|k| sent.contains(k)), "{sent:?}");
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nicola-kbdgen")).arg("--help").output().unwrap();
+    let help = String::from_utf8(out.stdout).unwrap();
+    let option = help.split("\n  --thumb-tap ").nth(1).expect("--help has --thumb-tap");
+    assert!(option.lines().next().unwrap().contains("Muhenkan, Henkan or Katakana/Hiragana"), "{option}");
+    for (doc, named) in [
+        ("docs/design.md", "`NICOLA_THUMB_TAP`"),
+        ("docs/implementation.md", "`--thumb-tap`"),
+        ("docs/kanata-kbd.md", "`--thumb-tap`"),
+        ("docs/settings.md", "| `NICOLA_THUMB_TAP` |"),
+    ] {
+        let text = fs::read_to_string(repo().join(doc)).unwrap();
+        let row = text.lines().find(|l| l.starts_with('|') && l.contains(named)).unwrap_or_else(|| panic!("{doc}"));
+        assert!(row.contains("無変換・変換・カタカナ/ひらがな"), "{doc}: {row}");
     }
 }
 

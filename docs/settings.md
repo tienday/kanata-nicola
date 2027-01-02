@@ -24,8 +24,8 @@ kanata 単体で使う場合（Windows での試用を含む）は、この設�
 |---|---|---|---|
 | `NICOLA_IME_SYNC` | `1` で、NICOLA を IME の実際の状態に追従させる（[導入と利用 §3.1](usage.md#31-nicola-入力の-onoff)）。fcitx5＋Mozc に対応。半角/全角は、そのまま出力する。kanata の TCP ポート（`NICOLA_KANATA_PORT`）を開く | `0`（NICOLA 切替キーの方式） | `1`（fcitx5 では推奨） |
 | `NICOLA_KEYS_AS_CTRL` | 左右の Ctrl に加えて、Ctrl として扱うキー。デスクトップのキー配列の設定（xkb）で Ctrl に変更したキー（CapsLock 等）を指定する。指定しない場合は、NICOLA が ON の間、そのキーとの組み合わせがショートカットとして機能しない。GNOME で CapsLock を Ctrl にした場合（自動で設定される）と、Alt・Super と Ctrl の入れ替え（`ctrl:swap_lalt_lctl` 等）では不要 | 空（左右の Ctrl だけ） | `KEY_CAPSLOCK` |
-| `NICOLA_THUMB_KEYS` | 左右の親指キー（`左:右`）。主な候補は `KEY_SPACE`・`KEY_MUHENKAN`（無変換）・`KEY_HENKAN`（変換）・`KEY_KATAKANAHIRAGANA`（カタカナ/ひらがな）。修飾キーは指定できない。NICOLA が ON の間、Space の親指キーだけを押した場合は、離したときに Space を送出する（空白や変換も、離したときに入力される。リピートしない）。無変換・変換・カタカナ/ひらがなの場合は、`NICOLA_THUMB_TAP` で決まる | 空（左＝無変換、右＝変換。`KEY_MUHENKAN:KEY_HENKAN` と同じ） | `KEY_SPACE:KEY_HENKAN`（左を Space に変更） |
-| `NICOLA_THUMB_TAP` | `1` で、NICOLA が ON の間も、無変換・変換・カタカナ/ひらがなの親指キーだけを押して離したときに、そのキーを送出する（変換・再変換等に使用する場合）。修飾キーとの組み合わせと、NICOLA が OFF の間は、設定によらず送出する | `0`（送出しない。理由は[設計書 §5.1](design.md#51-親指先行方式)） | `1` |
+| `NICOLA_THUMB_KEYS` | 左右の親指キー（`左:右`）。主な候補は `KEY_SPACE`・`KEY_MUHENKAN`（無変換）・`KEY_HENKAN`（変換）・`KEY_KATAKANAHIRAGANA`（カタカナ/ひらがな）。修飾キーは指定できない。NICOLA が ON の間、親指キーだけを押した場合は、離したときにそのキーを送出する（例えば Space では、空白や変換も、離したときに入力される。リピートしない）。無変換等の IME を操作するキーの場合は、`NICOLA_THUMB_TAP` で決まる | 空（左＝無変換、右＝変換。`KEY_MUHENKAN:KEY_HENKAN` と同じ） | `KEY_SPACE:KEY_HENKAN`（左を Space に変更） |
+| `NICOLA_THUMB_TAP` | `1` で、NICOLA が ON の間も、無変換・変換・カタカナ/ひらがなの親指キーだけを押して離したときに、そのキーを送出する（変換・再変換や、IME の ON/OFF に使用する場合）。修飾キーとの組み合わせと、NICOLA が OFF の間は、設定によらず送出する | `0`（送出しない） | `1` |
 | `NICOLA_LAYOUT_OVERLAYS` | 配列差分ファイル。指定した順に重ねる。同梱のものは名前（`.toml` を付けない）で指定する（[配列差分ファイル](layout-overlays.md)） | 空（NICOLA 標準） | `practical:lag-tolerant:user-layout.toml` |
 | `NICOLA_EXTRA_KBD` | 追加の kanata の設定ファイル（キーの再割り当て等。[§3.2](#32-追加の-kanata-の設定ファイル)） | 空（なし） | `user-extra.kbd` |
 | `NICOLA_INCLUDE_DEVICES` | 対象にするキーボードの名前（[§3.1](#31-設定値の調べ方)） | 空（後から接続したものも含め、すべてのキーボード） | `AT Translated Set 2 keyboard` |
