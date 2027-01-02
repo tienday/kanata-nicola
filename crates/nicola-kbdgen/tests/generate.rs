@@ -56,6 +56,8 @@ fn generated_configs_parse_in_kanata() {
             Options { toggle_key: None, ..Options::default() },
             // CapsLock treated as Ctrl.
             Options { keys_as_ctrl: vec!["KEY_CAPSLOCK".into()], ..Options::default() },
+            // A thumb key pressed alone sent.
+            Options { thumb_tap: true, ..Options::default() },
         ];
         for opt in &opts {
             parses(&generate(layout, opt).unwrap(), &format!("{opt:?}"));
@@ -577,4 +579,25 @@ fn docs_unicode_example_of_the_windows_guide_is_what_the_option_writes() {
     let env_file = fs::read_to_string(repo().join("kbd").join(ENV_FILE)).unwrap();
     let cfg = main.replace(before, after).replace(&format!("(include {ENV_FILE})"), &env_file);
     parses(&cfg, "kbd/nicola.kbd with the edit of docs/windows.md §5.1");
+}
+
+/// The edit that docs/kanata-kbd.md §2 gives for a thumb key pressed alone (on the lines of `lthumb-tap` and
+/// `rthumb-tap`), applied to `kbd/nicola.kbd`, gives the definitions that `--thumb-tap` writes.
+#[test]
+fn docs_edit_for_a_thumb_key_alone_is_what_the_option_writes() {
+    let doc = fs::read_to_string(repo().join("docs/kanata-kbd.md")).unwrap();
+    let row = doc.lines().find(|l| l.contains("`lthumb-tap`")).expect("docs/kanata-kbd.md names lthumb-tap");
+    let codes: Vec<&str> = row.split('`').skip(1).step_by(2).collect();
+    let [left, right, before, left_key, right_key] = codes[..] else { panic!("{codes:?}") };
+    let edited: Vec<String> = include_str!("../../../kbd/nicola.kbd")
+        .lines()
+        .map(|l| match l.split_whitespace().next() {
+            Some(name) if name == left => l.replace(before, left_key),
+            Some(name) if name == right => l.replace(before, right_key),
+            _ => l.to_string(),
+        })
+        .collect();
+    let opt = Options { thumb_tap: true, ..Options::default() };
+    let with_option = generate_parts(&LayoutDef::parse(NICOLA_J).unwrap(), &opt).unwrap().main_file();
+    assert_eq!(edited, with_option.lines().collect::<Vec<_>>());
 }

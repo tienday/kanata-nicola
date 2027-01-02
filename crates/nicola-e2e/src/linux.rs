@@ -314,12 +314,12 @@ fn run() -> Res<()> {
     // 4. Play the cases.
     let decoder = Decoder::new(&layout);
     let (mut pass, mut fail, mut skip) = (0, 0, 0);
-    for nicola_testcases::Case { id, input: case_input, expect: want, .. } in load(KANATA_PREFIX_CASES) {
-        if only.as_ref().is_some_and(|o| *o != id) {
+    for case in load(KANATA_PREFIX_CASES) {
+        let (id, want) = (&case.id, case.expected(opt.thumb_tap));
+        if only.as_ref().is_some_and(|o| o != id) {
             continue;
         }
-        let want = want.as_str();
-        let steps = parse_input(&case_input);
+        let steps = parse_input(&case.input);
         if steps.iter().any(|s| matches!(s, Step::Control { .. })) {
             skip += 1;
             continue;

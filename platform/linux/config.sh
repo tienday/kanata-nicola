@@ -12,8 +12,9 @@
 nicola_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/kanata-nicola"
 
 # The settings. docs/settings.md and config.env.example list the same ones (a test compares them).
-nicola_settings=(NICOLA_LAYOUT_OVERLAYS NICOLA_EXTRA_KBD NICOLA_THUMB_KEYS NICOLA_KEYS_AS_CTRL NICOLA_IME_SYNC
-                 NICOLA_INCLUDE_DEVICES NICOLA_EXCLUDE_DEVICES NICOLA_KANATA_PORT NICOLA_KANATA_BIN NICOLA_WAIT_DEVICE_MS)
+nicola_settings=(NICOLA_LAYOUT_OVERLAYS NICOLA_EXTRA_KBD NICOLA_THUMB_KEYS NICOLA_THUMB_TAP NICOLA_KEYS_AS_CTRL
+                 NICOLA_IME_SYNC NICOLA_INCLUDE_DEVICES NICOLA_EXCLUDE_DEVICES NICOLA_KANATA_PORT NICOLA_KANATA_BIN
+                 NICOLA_WAIT_DEVICE_MS)
 
 # NICOLA_KANATA_PORT when not set.
 nicola_default_port=23800
@@ -57,7 +58,10 @@ nicola_check_number() {
 
 # Checks the values that the scripts use directly, so that a mistake names the setting.
 nicola_check_values() {
-  [[ "${NICOLA_IME_SYNC:-0}" == [01] ]] || { echo "NICOLA_IME_SYNC must be 0 or 1: $NICOLA_IME_SYNC" >&2; return 1; }
+  local name
+  for name in NICOLA_IME_SYNC NICOLA_THUMB_TAP; do
+    [[ "${!name:-0}" == [01] ]] || { echo "$name must be 0 or 1: ${!name}" >&2; return 1; }
+  done
   nicola_check_number NICOLA_WAIT_DEVICE_MS 0 0 99999 "a number of milliseconds" || return 1
   nicola_check_number NICOLA_KANATA_PORT "$nicola_default_port" 1 65535 "a port number" || return 1
 }
@@ -107,6 +111,9 @@ nicola_config() {
   # left:right, as the generator takes it (and checks it).
   if [[ -n "${NICOLA_THUMB_KEYS:-}" ]]; then
     gen_args+=(--thumbs "$NICOLA_THUMB_KEYS")
+  fi
+  if [[ "${NICOLA_THUMB_TAP:-0}" == 1 ]]; then
+    gen_args+=(--thumb-tap)
   fi
 
   port=$((10#${NICOLA_KANATA_PORT:-$nicola_default_port})) # checked above; read as decimal (09999 -> 9999)

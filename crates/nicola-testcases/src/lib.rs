@@ -163,6 +163,18 @@ pub struct Case {
     pub desc: String,
     pub input: String,
     pub expect: String,
+    /// What is expected with the generator option `--thumb-tap`, where it differs from `expect`.
+    pub expect_thumb_tap: Option<String>,
+}
+
+impl Case {
+    /// The expected output with the default options, or with `--thumb-tap`.
+    pub fn expected(&self, thumb_tap: bool) -> &str {
+        match &self.expect_thumb_tap {
+            Some(e) if thumb_tap => e,
+            _ => &self.expect,
+        }
+    }
 }
 
 pub fn load(src: &str) -> Vec<Case> {
@@ -177,7 +189,9 @@ mod tests {
     fn case_files_parse() {
         for case in load(KANATA_PREFIX_CASES) {
             parse_input(&case.input);
-            parse_expect(&case.expect);
+            for thumb_tap in [false, true] {
+                parse_expect(case.expected(thumb_tap));
+            }
         }
     }
 

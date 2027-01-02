@@ -36,6 +36,9 @@ pub struct Options {
     /// Thumb keys (evdev names).
     pub thumb_left: String,
     pub thumb_right: String,
+    /// Whether a thumb key that is an IME key ([`IME_KEYS`]) is sent when it is pressed and released alone. Another
+    /// one (Space) always is.
+    pub thumb_tap: bool,
     /// Key that toggles the NICOLA layer (evdev name). The key's own output is sent too.
     pub toggle_key: Option<String>,
     /// Keys treated as Ctrl besides left and right Ctrl (evdev names).
@@ -62,6 +65,7 @@ impl Default for Options {
             encoder: Encoder::Romaji,
             thumb_left: "KEY_MUHENKAN".into(),
             thumb_right: "KEY_HENKAN".into(),
+            thumb_tap: false,
             // The Hankaku/Zenkaku key of a JIS keyboard sends KEY_GRAVE on Linux.
             toggle_key: Some("KEY_GRAVE".into()),
             keys_as_ctrl: Vec::new(),
@@ -80,6 +84,11 @@ const MODIFIERS: &[&str] = &["lctl", "rctl", "lalt", "ralt", "lmet", "rmet", "ls
 
 /// Always in `defsrc`, so that it can be made Ctrl-equivalent in the environment section alone.
 const CAPS: &str = "caps";
+
+/// The keys of a JIS keyboard that only operate the IME (Muhenkan, Henkan, Katakana/Hiragana). As a thumb key, one
+/// pressed and released alone sends nothing unless [`Options::thumb_tap`] is set: a thumb key that comes after its
+/// character key, or with none, would convert the text or switch the input mode (docs/design.md, thumb-prefix method).
+const IME_KEYS: &[&str] = &["mhnk", "henk", "kana"];
 
 /// The layers of the thumb faces (left, right), active while the thumb key is held.
 const THUMB_LAYERS: [&str; 2] = ["nicola-lthumb", "nicola-rthumb"];
@@ -678,6 +687,7 @@ impl<'a> Generator<'a> {
         let [l_layer, r_layer] = THUMB_LAYERS;
         let [l_used, r_used] = THUMB_USED;
         let release_layers = THUMB_LAYERS.map(|layer| format!("(release-layer {layer})")).join(" ");
+        let [l_tap, r_tap] = self.thumbs.map(|k| if IME_KEYS.contains(&k) && !self.opt.thumb_tap { "XX" } else { k });
         let cancel = cancel_thumb_taps();
         let release_keys = self.defsrc_lines("    ", |k| format!("(release-key {k})"));
         // A modifier pressed after the thumb key must not apply to the deferred tap: a plain keyboard would have
@@ -685,12 +695,13 @@ impl<'a> Generator<'a> {
         format!(
             "\
 ;; ==== 4. 親指キー ====
-;; 押している間、その親指の面のレイヤを有効にする。文字キーを押さずに離したときは、親指の単独打鍵（{l}・{r}）を送出する。
+;; 押している間、その親指の面のレイヤを有効にする。
+;; 親指の単独打鍵（文字キーを押さずに離す操作）の動作は、lthumb-tap・rthumb-tap の () の後に記述する（キーの名前の場合はそのキーを送出し、XX の場合は何も送出しない）。
 (defvirtualkeys
   {l_used} XX
-  lthumb-tap (switch ((input virtual {l_used})) XX break $modifiers XX break () {l} break)
+  lthumb-tap (switch ((input virtual {l_used})) XX break $modifiers XX break () {l_tap} break)
   {r_used} XX
-  rthumb-tap (switch ((input virtual {r_used})) XX break $modifiers XX break () {r} break)
+  rthumb-tap (switch ((input virtual {r_used})) XX break $modifiers XX break () {r_tap} break)
 )
 (defalias
   lthumb (switch

@@ -18,13 +18,18 @@ pub fn lag_tolerant_layout() -> LayoutDef {
 
 /// The configurations that the tests of every key go through, with what each is: the standard layout and that of
 /// `kbd/nicola-lag-tolerant.kbd`, each with the defaults, with the options that change the keys of `defsrc` or the
-/// thumb keys (IME sync with keys treated as Ctrl, Space as a thumb key), and with the Unicode output starting with
-/// NICOLA on.
+/// thumb keys (IME sync with keys treated as Ctrl, and a thumb key pressed alone sent; Space as a thumb key), and with
+/// the Unicode output starting with NICOLA on.
 pub fn combinations() -> Vec<(String, String)> {
     let d = Options::default;
     let opts = [
         d(),
-        Options { toggle_key: None, keys_as_ctrl: vec!["KEY_CAPSLOCK".into(), "KEY_GRAVE".into()], ..d() },
+        Options {
+            toggle_key: None,
+            keys_as_ctrl: vec!["KEY_CAPSLOCK".into(), "KEY_GRAVE".into()],
+            thumb_tap: true,
+            ..d()
+        },
         Options { thumb_left: "KEY_SPACE".into(), ..d() },
         Options { encoder: Encoder::Unicode, start_enabled: true, ..d() },
     ];

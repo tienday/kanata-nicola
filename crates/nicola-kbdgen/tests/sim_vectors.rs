@@ -123,14 +123,14 @@ fn random_cases() -> usize {
 /// Character keys of the standard layout, and the thumb keys, for the random typing.
 const CHARACTER_KEYS: [&str; 16] = ["W", "E", "R", "T", "A", "S", "D", "K", "L", "J", "I", "O", "N", "M", "OL", "OR"];
 
-/// With random fast typing on `keys`, the output of `encoder` matches the judgment (the Unicode output), and no
+/// With random fast typing on `keys`, and the thumb keys pressed alone sent among the characters, the output of `encoder` matches the judgment (the Unicode output), and no
 /// output key is left pressed. The judgment is the same, so any difference means a character broke during output
 /// (regression test for OQ-11). The default cases have none (fixed seed, so deterministic); more cases may differ in
 /// up to 1.0%.
 fn random_typing(what: &str, layout: &LayoutDef, encoder: Encoder, keys: &[&str]) {
     let cases = random_cases();
-    let uni = generate(layout, &Options { encoder: Encoder::Unicode, ..nicola_on() }).unwrap();
-    let cfg = generate(layout, &Options { encoder, ..nicola_on() }).unwrap();
+    let uni = generate(layout, &Options { encoder: Encoder::Unicode, thumb_tap: true, ..nicola_on() }).unwrap();
+    let cfg = generate(layout, &Options { encoder, thumb_tap: true, ..nicola_on() }).unwrap();
     let decoder = Decoder::new(layout);
 
     let mut rnd = rng(0x2545_F491_4F6C_DD1D);
@@ -258,33 +258,72 @@ fn ctrl_thumb_combo_survives_release_order() {
     }
 }
 
-/// Expected behavior of the thumb-prefix mode (ADR-18), checked with Unicode (judgment) and romaji (output).
+/// Expected behavior of the thumb-prefix mode (ADR-18), checked with Unicode (judgment) and romaji (output), with the
+/// default options and with `--thumb-tap`.
 #[test]
 fn prefix_mode_cases() {
     let layout = LayoutDef::parse(NICOLA_J).unwrap();
-    let uni = generate(&layout, &Options { encoder: Encoder::Unicode, ..nicola_on() }).unwrap();
-    let romaji = generate(&layout, &nicola_on()).unwrap();
     let decoder = Decoder::new(&layout);
     let mut failures = Vec::new();
-    for case in load(KANATA_PREFIX_CASES) {
-        let want = parse_expect(&case.expect);
-        // Output times lag by a few ms because of tick processing, so allow ±3 ms.
-        if let Err(e) = compare_within(&want, &simulate(&uni, &case.input), 3) {
-            failures.push(format!("[unicode] {} {}\n  {e}", case.id, case.desc));
-        }
-        let want: Vec<String> = want.iter().map(|t| canonical(&t.text)).collect();
-        let got = simulate_decoded(&romaji, &case.input, &decoder);
-        if got != want {
-            failures.push(format!(
-                "[romaji] {} {}\n  expected: {}\n  actual:   {}",
-                case.id,
-                case.desc,
-                want.join(" "),
-                got.join(" ")
-            ));
+    for thumb_tap in [false, true] {
+        let uni = Options { encoder: Encoder::Unicode, thumb_tap, ..nicola_on() };
+        let uni = generate(&layout, &uni).unwrap();
+        let romaji = generate(&layout, &Options { thumb_tap, ..nicola_on() }).unwrap();
+        for case in load(KANATA_PREFIX_CASES) {
+            let what = format!("thumb_tap {thumb_tap}: {} {}", case.id, case.desc);
+            let want = parse_expect(case.expected(thumb_tap));
+            // Output times lag by a few ms because of tick processing, so allow ±3 ms.
+            if let Err(e) = compare_within(&want, &simulate(&uni, &case.input), 3) {
+                failures.push(format!("[unicode] {what}\n  {e}"));
+            }
+            let want: Vec<String> = want.iter().map(|t| canonical(&t.text)).collect();
+            let got = simulate_decoded(&romaji, &case.input, &decoder);
+            if got != want {
+                let (want, got) = (want.join(" "), got.join(" "));
+                failures.push(format!("[romaji] {what}\n  expected: {want}\n  actual:   {got}"));
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A thumb key pressed and released alone with NICOLA on: an IME key (Muhenkan, Henkan, Katakana/Hiragana) sends
+/// nothing, unless `--thumb-tap`; Space always comes out. With a modifier (Ctrl+Muhenkan and the like) and with NICOLA
+/// off, each of them is the key itself either way.
+#[test]
+fn a_thumb_key_pressed_alone() {
+    let layout = LayoutDef::parse(NICOLA_J).unwrap();
+    for (left, right) in [
+        ("KEY_MUHENKAN", "KEY_HENKAN"),
+        ("KEY_SPACE", "KEY_HENKAN"),
+        ("KEY_MUHENKAN", "KEY_SPACE"),
+        ("KEY_KATAKANAHIRAGANA", "KEY_MUHENKAN"),
+    ] {
+        for thumb_tap in [false, true] {
+            let opt = Options { thumb_left: left.into(), thumb_right: right.into(), thumb_tap, ..resident_options() };
+            let cfg = generate(&layout, &opt).unwrap();
+            for thumb in [left, right] {
+                let th = thumb.trim_start_matches("KEY_");
+                let key = pressed_name(kanata_key(thumb).unwrap());
+                let alone = if thumb_tap || thumb == "KEY_SPACE" { vec![key.as_str()] } else { vec![] };
+                let cases = [
+                    (format!("d:{th}@0 u:{th}@50"), alone.clone()),
+                    (format!("d:{th}@0 u:{th}@600"), alone.clone()),
+                    // After a character key (no chord), and with a key that is not one pressed meanwhile.
+                    (format!("d:W@0 d:{th}@20 u:W@50 u:{th}@80"), [&["K", "A"], &alone[..]].concat()),
+                    (format!("d:{th}@0 d:ENTER@20 u:ENTER@50 u:{th}@80"), [&["Enter"], &alone[..]].concat()),
+                    (format!("d:LEFTCTRL@0 d:{th}@20 u:{th}@50 u:LEFTCTRL@80"), vec!["LCtrl", &key]),
+                    (format!("d:LEFTSHIFT@0 d:{th}@20 u:{th}@50 u:LEFTSHIFT@80"), vec!["LShift", &key]),
+                    (format!("layer:base@0 d:{th}@20 u:{th}@50"), vec![&key]),
+                ];
+                for (input, want) in cases {
+                    let raw = simulate_raw(&cfg, &input);
+                    assert_eq!(pressed(&raw), want, "{left}:{right}, thumb_tap {thumb_tap}: {input}");
+                    assert!(stuck_keys(&raw).is_empty(), "{input}: left pressed {:?}", stuck_keys(&raw));
+                }
+            }
+        }
+    }
 }
 
 /// Thumb-prefix mode with the layout overlays (practical, lag-tolerant, and symbols on character keys).
@@ -292,7 +331,8 @@ fn prefix_mode_cases() {
 fn prefix_mode_with_overlays() {
     let mut layout = common::lag_tolerant_layout();
     layout.apply_overlay(common::SYMBOLS_OVERLAY).unwrap();
-    let cfg = generate(&layout, &nicola_on()).unwrap();
+    // With a thumb key pressed alone sent, to see that a chord sends none.
+    let cfg = generate(&layout, &Options { thumb_tap: true, ..nicola_on() }).unwrap();
     let decoder = Decoder::new(&layout);
     let cases = [
         // かくにん: even if the thumb of に (U + right thumb) is still down when ; is pressed, it gives ん
@@ -472,8 +512,8 @@ fn resident_service_configuration() {
         ("d:CAPSLOCK@0 d:MUHENKAN@50 u:MUHENKAN@80 u:CAPSLOCK@120", &["CapsLock", "K0xAF"]),
         // Hankaku/Zenkaku goes to the IME and does not switch the layer (nicola-imesync does).
         ("d:GRAVE@0 u:GRAVE@30 d:W@60 u:W@90", &["Grave", "K", "A"]),
-        // Solo thumb keystroke.
-        ("d:HENKAN@0 u:HENKAN@50", &["K0xB0"]),
+        // A thumb key alone: nothing.
+        ("d:HENKAN@0 u:HENKAN@50", &[]),
     ];
     for (input, want) in cases {
         assert_eq!(presses(&cfg, input), *want, "{input}");
@@ -482,7 +522,7 @@ fn resident_service_configuration() {
 
 /// Space as the left thumb key (`NICOLA_THUMB_KEYS=KEY_SPACE:KEY_HENKAN`), on the user service's configuration. It
 /// gives the left faces while held, and is sent on release if no character key was pressed meanwhile, once however
-/// long it was held (no repeat), as Muhenkan is; with a modifier it passes through (Ctrl+Space and the like).
+/// long it was held (no repeat); with a modifier it passes through (Ctrl+Space and the like).
 /// Muhenkan is then a plain key.
 #[test]
 fn space_as_a_thumb_key() {
@@ -518,7 +558,8 @@ fn space_thumb_options() -> Options {
 fn release_all_frees_the_keys_left_held() {
     let layout = LayoutDef::parse(NICOLA_J).unwrap();
     let vk = format!("vk:{RELEASE_ALL}");
-    for opt in [nicola_on(), resident_options()] {
+    // With a thumb key pressed alone sent, to see that the virtual key cancels it.
+    for opt in [nicola_on(), resident_options()].map(|o| Options { thumb_tap: true, ..o }) {
         let cfg = generate(&layout, &opt).unwrap();
         let cases: &[(&str, &[&str])] = &[
             // Win+L: A while Win is taken as held passes through; after the virtual key, it gives う.
@@ -592,12 +633,17 @@ fn release_all_leaves_nothing_of_a_key_held() {
 }
 
 /// Random typing with modifiers, CapsLock, Enter and Hankaku/Zenkaku mixed in leaves no output key
-/// pressed (docs/design.md §2, stability), in the standard configurations, the user service's one, and with Space as
-/// a thumb key.
+/// pressed (docs/design.md §2, stability), in the standard configurations, the user service's one (also with a thumb key
+/// pressed alone sent), and with Space as a thumb key.
 #[test]
 fn random_typing_with_modifiers_leaves_no_key_pressed() {
     let layout = LayoutDef::parse(NICOLA_J).unwrap();
-    let configs = [("prefix", nicola_on()), ("resident", resident_options()), ("space-thumb", space_thumb_options())];
+    let configs = [
+        ("prefix", nicola_on()),
+        ("resident", resident_options()),
+        ("thumb-tap", Options { thumb_tap: true, ..resident_options() }),
+        ("space-thumb", space_thumb_options()),
+    ];
     let keys = [
         "W",
         "E",

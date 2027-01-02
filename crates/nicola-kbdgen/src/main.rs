@@ -22,6 +22,8 @@ options:
   --layout <file>          layout definition (default: the bundled NICOLA J type)
   --overlay <file>         apply a layout overlay file (repeatable; applied in the order given)
   --thumbs <L>:<R>         evdev names of the thumb keys (default {left}:{right})
+  --thumb-tap              send Muhenkan, Henkan or Katakana/Hiragana as a thumb key also when it is pressed and released
+                           alone (default: nothing is sent then. Other thumb keys, like Space, always are)
   --toggle <KEY|none>      NICOLA ON/OFF toggle key (default {toggle}; the Hankaku/Zenkaku key is KEY_GRAVE)
   --key-as-ctrl <KEY>      key to treat as Ctrl besides left and right Ctrl (repeatable;
                            e.g. KEY_CAPSLOCK with xkb ctrl:nocaps)
@@ -81,6 +83,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--overlay" => overlays.push(value(&mut args, &a)?),
             "--thumbs" => (opt.thumb_left, opt.thumb_right) = thumb_keys(&value(&mut args, &a)?)?,
+            "--thumb-tap" => opt.thumb_tap = true,
             "--toggle" => {
                 let k = value(&mut args, &a)?;
                 opt.toggle_key = (k != "none").then_some(k);

@@ -197,6 +197,8 @@ struct Combo {
     kbd: Vec<String>,
     ime_sync: bool,
     caps_is_ctrl: bool,
+    /// Whether Henkan pressed alone is sent.
+    thumb_tap: bool,
     /// Further checks, once NICOLA is on: input, expected presses.
     checks: Vec<(&'static str, Vec<&'static str>)>,
     /// Further checks from the start (NICOLA off).
@@ -217,6 +219,7 @@ impl Combo {
             kbd: Vec::new(),
             ime_sync: false,
             caps_is_ctrl: false,
+            thumb_tap: false,
             checks: Vec::new(),
             checks_from_start: Vec::new(),
             dir,
@@ -245,7 +248,7 @@ fn combos() -> Vec<Combo> {
     let mut c = Combo::new(
         "ime-sync-service",
         "NICOLA_IME_SYNC=1\nNICOLA_KEYS_AS_CTRL=KEY_CAPSLOCK\nNICOLA_LAYOUT_OVERLAYS=practical:lag-tolerant:user-layout.toml\n\
-         NICOLA_WAIT_DEVICE_MS=0\nNICOLA_EXCLUDE_DEVICES=\"Example Extra Buttons\"\n",
+         NICOLA_WAIT_DEVICE_MS=0\nNICOLA_EXCLUDE_DEVICES=\"Example Extra Buttons\"\nNICOLA_THUMB_TAP=1\n",
     );
     let local = settings_dir(&c.dir).join("user-layout.toml");
     std::fs::write(&local, OWN_OVERLAY).unwrap();
@@ -253,7 +256,7 @@ fn combos() -> Vec<Combo> {
         .gen(&["--exclude-device", "Example Extra Buttons"])
         .gen(&["--overlay", &bundled("practical"), "--overlay", &bundled("lag-tolerant")])
         .gen(&["--overlay", local.to_str().unwrap(), "--key-as-ctrl", "KEY_CAPSLOCK"])
-        .gen(&["--toggle", "none"])
+        .gen(&["--thumb-tap", "--toggle", "none"])
         .kbd(&[
             TOGGLE_IME_SYNC,
             ";; 差分:     practical, lag-tolerant, own",
@@ -262,6 +265,7 @@ fn combos() -> Vec<Combo> {
     c.kanata = vec!["--wait-device-ms", "0", "-p", "127.0.0.1:23800"];
     c.ime_sync = true;
     c.caps_is_ctrl = true;
+    c.thumb_tap = true;
     c.checks = vec![practical(), lag_tolerant(), own()];
     v.push(c);
 
@@ -272,7 +276,7 @@ fn combos() -> Vec<Combo> {
     c.caps_is_ctrl = true;
     v.push(c);
 
-    let c = Combo::new("one-keyboard", "NICOLA_INCLUDE_DEVICES=\"AT Translated Set 2 keyboard\"\n")
+    let c = Combo::new("one-keyboard", "NICOLA_INCLUDE_DEVICES=\"AT Translated Set 2 keyboard\"\nNICOLA_THUMB_TAP=0\n")
         .gen(&["--include-device", "AT Translated Set 2 keyboard"])
         .kbd(&[r#"linux-dev-names-include ("AT Translated Set 2 keyboard")"#]);
     v.push(c);
@@ -389,9 +393,10 @@ fn behaves_as_set(c: &Combo, kbd: &str) {
     check(c, kbd, true, "d:W@0 u:W@30", &["W"]);
     check(c, kbd, false, "d:W@100 u:W@130", &["K", "A"]);
     check(c, kbd, false, "d:HENKAN@100 d:W@120 u:W@150 u:HENKAN@180", &["G", "A"]);
-    // A character key first: no chord (the solo face, and the thumb's own keystroke).
-    check(c, kbd, false, "d:W@100 d:HENKAN@120 u:W@150 u:HENKAN@170", &["K", "A", "K0xB0"]);
-    check(c, kbd, false, "d:HENKAN@100 u:HENKAN@150", &["K0xB0"]);
+    // A character key first: no chord (the solo face, and the thumb key as if pressed alone).
+    let alone: &[&str] = if c.thumb_tap { &["K0xB0"] } else { &[] };
+    check(c, kbd, false, "d:W@100 d:HENKAN@120 u:W@150 u:HENKAN@170", &[&["K", "A"], alone].concat());
+    check(c, kbd, false, "d:HENKAN@100 u:HENKAN@150", alone);
     check(c, kbd, false, "d:LEFTCTRL@100 d:W@120 u:W@150 u:LEFTCTRL@180", &["LCtrl", "W"]);
     let caps: &[&str] = if c.caps_is_ctrl { &["CapsLock", "W"] } else { &["CapsLock", "K", "A"] };
     check(c, kbd, false, "d:CAPSLOCK@100 d:W@120 u:W@150 u:CAPSLOCK@180", caps);
@@ -502,7 +507,8 @@ fn environment_and_missing_config_env() {
 fn wrong_values_stop_with_the_name_of_the_setting() {
     // Stopped by config.sh.
     let cases = [
-        ("NICOLA_IME_SYNC=2", "NICOLA_IME_SYNC"),
+        ("NICOLA_IME_SYNC=2", "NICOLA_IME_SYNC must be 0 or 1: 2"),
+        ("NICOLA_THUMB_TAP=yes", "NICOLA_THUMB_TAP must be 0 or 1: yes"),
         ("NICOLA_WAIT_DEVICE_MS=abc", "NICOLA_WAIT_DEVICE_MS"),
         ("NICOLA_KANATA_PORT=0", "NICOLA_KANATA_PORT"),
         ("NICOLA_KANATA_PORT=65536", "NICOLA_KANATA_PORT"),
@@ -1237,13 +1243,13 @@ fn docs_settings_are_listed_alike() {
         names.dedup();
         names
     };
-    assert_eq!(script.len(), 10);
+    assert_eq!(script.len(), 11);
     assert_eq!(listed("docs/settings.md", "| `"), script, "docs/settings.md");
     assert_eq!(listed("platform/linux/config.env.example", "# "), script, "platform/linux/config.env.example");
 }
 
 /// The defaults that the table of docs/settings.md gives as values are those of config.sh (the TCP port, IME sync, the
-/// wait of kanata) and of the generator (the thumb keys).
+/// wait of kanata) and of the generator (the thumb keys, and whether one pressed alone is sent).
 #[test]
 fn docs_settings_give_the_defaults() {
     let dir = case_dir("settings-defaults");
@@ -1267,6 +1273,8 @@ fn docs_settings_give_the_defaults() {
     let opt = nicola_kbdgen::Options::default();
     let thumbs = default("NICOLA_THUMB_KEYS");
     assert!(thumbs.contains(&format!("`{}:{}`", opt.thumb_left, opt.thumb_right)), "{thumbs}");
+    let tap = default("NICOLA_THUMB_TAP");
+    assert!(tap.starts_with(&format!("`{}`", u8::from(opt.thumb_tap))), "{tap}");
 }
 
 /// The documents give the commands that install the packages and Rust for the build as config.sh gives them when

@@ -98,12 +98,13 @@
 )
 
 ;; ==== 4. 親指キー ====
-;; 押している間、その親指の面のレイヤを有効にする。文字キーを押さずに離したときは、親指の単独打鍵（mhnk・henk）を送出する。
+;; 押している間、その親指の面のレイヤを有効にする。
+;; 親指の単独打鍵（文字キーを押さずに離す操作）の動作は、lthumb-tap・rthumb-tap の () の後に記述する（キーの名前の場合はそのキーを送出し、XX の場合は何も送出しない）。
 (defvirtualkeys
   lthumb-used XX
-  lthumb-tap (switch ((input virtual lthumb-used)) XX break $modifiers XX break () mhnk break)
+  lthumb-tap (switch ((input virtual lthumb-used)) XX break $modifiers XX break () XX break)
   rthumb-used XX
-  rthumb-tap (switch ((input virtual rthumb-used)) XX break $modifiers XX break () henk break)
+  rthumb-tap (switch ((input virtual rthumb-used)) XX break $modifiers XX break () XX break)
 )
 (defalias
   lthumb (switch
